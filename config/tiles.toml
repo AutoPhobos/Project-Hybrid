@@ -1,0 +1,56 @@
+# Track tile codes (byte 12 of a notification from the car).
+#
+# Edit this file when you have checked a code on the real track:
+# correct the name if needed and set confirmed = true.
+#
+# Only 0x01 is confirmed so far. The other names are community guesses from HybridX.
+# 0xFF is reserved: it means "no tile".
+
+[0x01]
+name = "Start/finish"
+confirmed = true
+
+[0x02]
+name = "Straight"
+confirmed = false
+
+[0x03]
+name = "Left curve"
+confirmed = false
+
+[0x04]
+name = "Right curve"
+confirmed = false
+
+[0x05]
+name = "Hairpin left"
+confirmed = false
+
+[0x06]
+name = "Hairpin right"
+confirmed = false
+
+[0x07]
+name = "Pit lane / long straight"
+confirmed = false
+
+[0x08]
+name = "Big curve left"
+confirmed = false
+
+[0x09]
+name = "Big curve right"
+confirmed = false
+
+# HybridX saw this one somewhere other than start/finish on a real track.
+[0x0A]
+name = "Narrow"
+confirmed = false
+
+[0x0B]
+name = "Small curve left"
+confirmed = false
+
+[0x0C]
+name = "Small curve right"
+confirmed = false
