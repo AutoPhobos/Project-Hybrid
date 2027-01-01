@@ -6,7 +6,7 @@ from project_hybrid.racer import Racer
 from project_hybrid.settings import Settings
 from project_hybrid.simcar import DEMO_TRACK, LEFT, STRAIGHT, SimCar
 from project_hybrid.trackmap import Lap, TrackMap
-from tests.simulation import Simulation
+from tests.simulation import Simulation, without_limits
 
 
 STEP = 0.01
@@ -31,8 +31,9 @@ class Drive:
         used = []
         while self.racer.progress() < share:
             self.now += STEP
-            used.append(self.racer.throttle())
+            used.append(self.racer.throttle(self.now))
             self.racer.sent(used[-1], used[-1], self.now)
+            self.racer.moved(used[-1], self.now)  # the car follows at once
         return used
 
     def tile(self, tile):
@@ -44,43 +45,78 @@ def drive():
     return Drive()
 
 
-def test_full_throttle_on_a_straight_and_brakes_only_at_the_end(drive):
-    assert set(drive.go(1)) == {60}  # a straight follows: no braking
+def test_speeds_up_and_slows_down_gradually(drive):
+    """Our car slid off whenever the throttle jumped by 65 or more."""
+    used = []
+    for tile in (2, 3, 2, 5, 1, 2, 3, 2, 5, 1):
+        used += drive.go(1)
+        drive.tile(tile)
+    steps = [b - a for a, b in zip(used, used[1:])]
+    assert max(steps) <= 2 and min(steps) >= -3  # in 0.01 s
+    assert min(used) >= 20  # never 0 just to brake
+    assert max(used) > 45
+
+
+def test_reaches_full_speed_on_a_long_straight_and_is_slow_at_its_end(drive):
+    drive.go(1)
     drive.tile(2)
-    drive.racer.section.length = 100
+    drive.racer.section.length = 150
     used = drive.go(1)
-    assert used[0] == 60 and used[-1] in (0, 30)
-    assert used.index(0) > 0.6 * len(used)
+    assert used.count(60) > 0.6 * len(used)
+    assert used[-1] == 30
     drive.tile(3)
-    assert drive.racer.throttle() == 30
+    assert drive.racer.throttle(drive.now) == 30
+
+
+def test_hardly_speeds_up_on_a_short_piece_between_two_curves():
+    """Start/finish is like that on our track."""
+    drive = Drive()
+    for section, speed in zip(drive.racer.track.sections, (118, 37, 37, 37, 58)):
+        section.speed = speed
+    drive.racer.index = 4
+    drive.go(1)
+    drive.tile(1)
+    assert max(drive.go(1)) < 75
+
+
+def test_looks_further_than_the_next_section(drive):
+    """A short piece can be too short to brake."""
+    sections = drive.racer.track.sections
+    sections[0].speed, sections[1].speed, sections[2].speed = 110, 100, 25
+    sections[1].length = 10
+    sections[0].length = 300
+    used = drive.go(1)
+    assert max(used) == 110
+    assert used[-1] < 60
 
 
 def test_brakes_later_with_a_smaller_margin(drive):
     shares = []
     for margin in (2.0, 1.0):
         drive = Drive()
-        drive.racer.section.speed = 60
         drive.racer.track.sections[1].brake_margin = margin
         drive.go(1)
         drive.tile(2)
-        used = drive.go(1)
-        shares.append(used.count(60))
+        drive.racer.section.length = 150
+        shares.append(drive.go(1).count(60))
     assert shares[1] > shares[0]
 
 
-def test_slows_down_at_the_curve_even_when_it_comes_early(drive):
+def test_slows_down_when_the_curve_comes_early(drive):
+    drive.racer.track.sections[1].length = 100
     drive.go(1)
     drive.tile(2)
-    drive.go(0.8)
+    drive.go(0.6)
     drive.tile(3)
-    assert drive.racer.throttle() == 30
+    drive.go(0.7)
+    assert drive.racer.throttle(drive.now) == 30
 
 
 def test_reports_clean_passes_and_measures_the_section(drive):
     drive.go(0.9)
     assert drive.tile(2) == 0
     section = drive.racer.track.sections[0]
-    assert section.length == pytest.approx(18, abs=1)
+    assert section.length == pytest.approx(20 - 0.4 * 2, abs=0.3)
     assert section.seconds == pytest.approx(drive.now, abs=0.01)
 
 
@@ -88,7 +124,6 @@ def test_one_strange_tile_does_not_make_the_car_slow(drive):
     drive.go(1)
     assert drive.tile(9) is None  # the straight, misread
     assert (drive.racer.index, drive.racer.lost) == (1, False)
-    assert drive.racer.throttle() == 60
     drive.go(1)
     drive.tile(3)
     assert drive.racer.index == 2
@@ -109,8 +144,8 @@ def test_finds_its_place_after_a_missed_section(drive):
     drive.go(1)
     drive.tile(2)
     drive.go(1)
-    drive.racer.sent(60, 60, drive.now + 0.4)  # the whole curve, without a tile
-    drive.now += 0.4
+    drive.now += 0.6  # the whole curve, without a tile
+    drive.racer.moved(35, drive.now)
     drive.tile(2)
     assert drive.racer.index == 3
     assert not drive.racer.lost
@@ -120,11 +155,12 @@ def test_lost_after_several_strange_tiles_and_found_before_the_line(drive):
     for tile in (8, 9, 8):
         drive.tile(tile)
     assert drive.racer.lost
-    assert drive.racer.throttle() == 20
+    assert drive.racer.throttle(drive.now) == 20
     drive.tile(3)
+    drive.now += 1
+    drive.racer.moved(20, drive.now)
     drive.tile(2)
-    drive.tile(5)
-    assert (drive.racer.index, drive.racer.lost) == (4, False)  # without start/finish
+    assert (drive.racer.index, drive.racer.lost) == (3, False)  # without start/finish
 
 
 def test_a_misread_tile_changes_a_length_only_a_little(drive):
@@ -132,18 +168,25 @@ def test_a_misread_tile_changes_a_length_only_a_little(drive):
     drive.tile(2)
     drive.go(0.05)
     drive.tile(3)  # much too early
-    assert drive.racer.track.sections[1].length == pytest.approx(40 * 0.8)
+    assert drive.racer.track.sections[1].length == pytest.approx(40 - 40 * 0.2 * 0.4)
 
 
 def test_overdue_section(drive):
-    for _ in range(300):
+    for seconds, overdue in ((2, False), (2, True)):
+        for _ in range(round(seconds / STEP)):
+            drive.now += STEP
+            drive.racer.moved(20, drive.now)
+        assert drive.racer.overdue(drive.now) == overdue
+
+
+def test_notices_quickly_when_there_is_no_track_any_more(drive):
+    drive.go(0.5)
+    drive.racer.seen(drive.now)
+    left = drive.now
+    while not drive.racer.missing(drive.now):
         drive.now += STEP
-        drive.racer.sent(20, 20, drive.now)
-    assert not drive.racer.overdue(drive.now)
-    for _ in range(100):
-        drive.now += STEP
-        drive.racer.sent(20, 20, drive.now)
-    assert drive.racer.overdue(drive.now)
+        drive.racer.moved(60, drive.now)
+    assert 0.5 < drive.now - left < 1
 
 
 def test_racing_is_faster_than_learning(tmp_path):
@@ -161,9 +204,9 @@ def test_changed_track_is_learned_again_while_driving(tmp_path):
     sim = Simulation(tmp_path)
     sim.controller.start()
     sim.run_until_learned()
-    sim.car.track = (*DEMO_TRACK[:3], LEFT, STRAIGHT, *DEMO_TRACK[3:])
+    sim.car.track = without_limits((*DEMO_TRACK[:3], LEFT, STRAIGHT, *DEMO_TRACK[3:]))
     sim.car.track_length = sum(piece.length for piece in sim.car.track)
-    sim.run(60, until=lambda: sim.controller.driver.mode == "learning")
+    sim.run(90, until=lambda: sim.controller.driver.mode == "learning")
     assert sim.controller.driver.mode == "learning"
     sim.run_until_learned()
     assert [section.tile for section in sim.controller.driver.track.sections] == [1, 2, 3, 2, 3, 2, 5]
@@ -220,13 +263,13 @@ def test_misread_tiles_do_not_slow_the_car_down(tmp_path):
 
 def test_changed_length_is_learned_while_racing(tmp_path):
     """One straight less: the same tiles, so only the length is different."""
-    sim = Simulation(tmp_path)
+    sim = Simulation(tmp_path, SimCar(track=without_limits(DEMO_TRACK)))
     sim.controller.start()
     sim.run_until_learned()
     sim.run(20)
     sim.controller.stop("stop button")
     before = sim.store.last_used().sections[3].length
-    shorter = Simulation(tmp_path, SimCar(track=(*DEMO_TRACK[:6], *DEMO_TRACK[7:])))
+    shorter = Simulation(tmp_path, SimCar(track=without_limits((*DEMO_TRACK[:6], *DEMO_TRACK[7:]))))
     for _ in range(5):
         shorter.car.put_back()
         shorter.run(1)

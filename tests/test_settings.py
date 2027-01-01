@@ -29,7 +29,7 @@ def test_mistakes_are_explained(tmp_path, text, message):
 
 def test_old_config_file_still_works(tmp_path):
     path = tmp_path / "settings.toml"
-    path.write_text("brake_share = 0.4\nthrottle_cap = 50", encoding="utf-8")
+    path.write_text("brake_share = 0.4\nresponse_seconds = 0.25\nthrottle_cap = 50", encoding="utf-8")
     assert load_settings(path).throttle_cap == 50
 
 

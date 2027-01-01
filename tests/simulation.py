@@ -1,11 +1,18 @@
 """Runs the controller against the simulated car, much faster than real time."""
 
+from dataclasses import replace
+
 from project_hybrid.controller import Controller
 from project_hybrid.protocol import SEND_INTERVAL_S
 from project_hybrid.settings import Settings, load_training
 from project_hybrid.simcar import SimCar
 from project_hybrid.tiles import load_tiles
 from project_hybrid.trackmap import TrackStore
+
+
+def without_limits(track):
+    """The same track, but no curve is ever too fast."""
+    return tuple(replace(piece, max_speed=9) for piece in track)
 
 
 class Simulation:

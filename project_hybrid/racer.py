@@ -1,10 +1,13 @@
 """Race mode: where is the car, and how much throttle does it get there?
 
-The car reports no speed and no position inside a section, and now and then it misreads
-a tile. So the racer estimates: the speed follows the throttle with a short delay, and
-the speed adds up to a distance. The unit of speed is the throttle that leads to it, so
-the unit of distance is "throttle x seconds". How long a section is in this unit gets
-measured again on every pass.
+The car reports the speed of its wheels, but not where it is inside a section, and now and
+then it misreads a tile. So the racer adds the speed up to a distance. The unit of speed is
+the same as for the throttle, so the unit of distance is "throttle x seconds". How long a
+section is in this unit gets measured again on every pass.
+
+The throttle works like a speed that the car tries to reach at once. A big jump makes the
+wheels spin, and the car slides off. So the throttle only changes gradually, and the car
+starts braking early enough to be slow when the curve begins.
 """
 
 import math
@@ -23,9 +26,14 @@ MAX_STRANGE = 3  # so many tiles in a row that do not fit, and the car is lost
 TOLERANCE = 0.5  # how far the distance may be off for a skipped section, as a share of it
 MAX_GROWTH = 1.15  # a section gets at most this much longer per pass ...
 MAX_SHRINKING = 0.8  # ... and at most this much shorter
+NEW_LENGTH_SHARE = 0.4  # averages out that the tiles only arrive every 0.05 s
 SHORTEST = 0.4  # and never shorter than this share of the length in the learning laps
 GO_BACK_SECONDS = 0.25  # a tile that fits the section before, this soon: still in that one
-REACTION_SECONDS = 0.1  # tiles and commands are only sent about every 0.05 s each
+REACTION_SECONDS = 0.15  # tiles and commands are only sent about every 0.05 s each
+MAX_MISSING = 45  # the car may drive this far without a tile. One piece of track is about 36
+MISSING_SECONDS = 0.4
+# When the car has to slow down more than planned, for example because a curve comes early:
+HARD_BRAKING = 1.7  # times braking in settings.toml
 NEXT_FROM = 0.6  # from this share of a section on, a strange tile is taken for the next section
 
 
@@ -49,9 +57,9 @@ class Racer:
         self._before: tuple[int, float, float] | None = None  # to go back if that was wrong
         self._strange = 0
         self._locator: Locator | None = None
-        self._last_command = now
-        self._speed = float(track.learn_throttle)  # estimated, as the throttle it belongs to
-        self._braking = False
+        self._last_command = self._last_speed_time = now
+        self._speed = float(track.learn_throttle)  # measured
+        self._ramp = self._wanted = float(track.learn_throttle)  # throttle, before it is rounded
         # Length of each section on the first pass, as expected from the map and as measured.
         self.expected: list[float] = []
         self.measured: list[float] = []
@@ -61,6 +69,12 @@ class Racer:
         return self.track.sections[self.index]
 
     # ---- Position ----
+
+    def moved(self, speed: float, now: float) -> None:
+        """Call for every notification, before on_tile(), with the speed that the car reports."""
+        self._distance += (self._speed + speed) / 2 * (now - self._last_speed_time)
+        self._speed = speed
+        self._last_speed_time = now
 
     def seen(self, now: float) -> None:
         """Call when the car reports any tile, also the same one as before."""
@@ -132,15 +146,17 @@ class Racer:
         if self._strange >= MAX_STRANGE:
             self.lost = True
             self.lap_fits = False
-            self._locator = Locator(self.track.as_lap().tiles)
+            self._locator = Locator(self.track.sections, entered=True)
             self._locator.on_tile(tile)
+            self._distance = self._distance_seen = 0.0
         elif self._distance > self.section.length * NEXT_FROM:
             # Most likely the next section, with a wrong code.
             self._before = (self.index, self._entered, self._distance)
             self._enter((self.index + 1) % len(self.track.sections), now, sure=False)
 
     def _find_again(self, tile: int, now: float) -> None:
-        index = self._locator.on_tile(tile)
+        index = self._locator.on_tile(tile, self._distance)
+        self._distance = self._distance_seen = 0.0
         if tile == START_TILE:
             index = 0
         if index is not None:
@@ -148,7 +164,7 @@ class Racer:
             self._strange = 0
             self._enter(index, now)
         elif self._locator.failed:
-            self._locator = Locator(self.track.as_lap().tiles)
+            self._locator = Locator(self.track.sections, entered=True)
             self._locator.on_tile(tile)
 
     def _enter(self, index: int, now: float, sure: bool = True) -> None:
@@ -158,7 +174,6 @@ class Racer:
         self._sure = sure
         if sure:
             self._before = None
-        self._braking = False
         self.held_up = False
 
     def _measure(self, now: float) -> None:
@@ -168,41 +183,44 @@ class Racer:
         # A misread tile can make a section look much longer or shorter than it is.
         old, learned = self.section.length, self.section.duration * self.track.learn_throttle
         shortest = max(old * MAX_SHRINKING, learned * SHORTEST)
-        self.section.length = round(max(min(self._distance, old * MAX_GROWTH), shortest), 2)
+        measured = max(min(self._distance, old * MAX_GROWTH), shortest)
+        self.section.length = round(old + (measured - old) * NEW_LENGTH_SHARE, 2)
         self.section.seconds = round(now - self._entered, 3)
 
     # ---- Throttle ----
 
-    def throttle(self) -> int:
-        if self.lost:
-            return self.track.learn_throttle
-        next_speed = self.track.sections[(self.index + 1) % len(self.track.sections)].speed
-        if next_speed >= self.section.speed:
-            return self.section.speed
-        remaining = self.section.length - self._distance
-        if not self._braking and remaining <= self._braking_distance(next_speed) * self.section.brake_margin:
-            self._braking = True
-        if not self._braking:
-            return self.section.speed
-        # No throttle at all slows the car down fastest. Once it is slow enough, hold the speed.
-        return 0 if self._speed > next_speed else next_speed
+    def throttle(self, now: float) -> int:
+        """Changes gradually, so the wheels don't spin."""
+        target = self.track.learn_throttle if self.lost else self._target_speed()
+        passed = now - self._last_command
+        highest = self._ramp + self._settings.acceleration * passed
+        lowest = self._ramp - self._settings.braking * HARD_BRAKING * passed
+        self._wanted = max(lowest, min(highest, target))
+        return round(self._wanted)
 
-    def _braking_distance(self, target: int) -> float:
-        """How far the car rolls without throttle until it is as slow as with this throttle."""
-        if self._speed <= target:
-            return 0.0
-        return self._settings.response_seconds * (self._speed - target) + REACTION_SECONDS * self._speed
+    def _target_speed(self) -> float:
+        """As fast as this section allows, but slow enough for all that come after it."""
+        sections = self.track.sections
+        speed = self.section.speed
+        distance = self.section.length - self._distance - REACTION_SECONDS * self._speed
+        before = self.section
+        for step in range(1, len(sections)):
+            following = sections[(self.index + step) % len(sections)]
+            braking = self._settings.braking / before.brake_margin
+            # How fast the car can be here, to be as slow as following.speed after this distance.
+            speed = min(speed, math.sqrt(following.speed**2 + 2 * braking * max(0.0, distance)))
+            distance += following.length
+            before = following
+        return speed
 
     def sent(self, throttle: int, wanted: int, now: float) -> None:
         """Call with every command: what the car got, and what throttle() had asked for."""
-        passed = now - self._last_command
         self._last_command = now
-        # The same formula as for a hot cup that cools down: fast at first, then slower.
-        remaining = math.exp(-passed / self._settings.response_seconds)
-        self._speed = throttle + (self._speed - throttle) * remaining
-        self._distance += self._speed * passed
         if throttle < wanted:
             self.held_up = self.was_held_up = True
+            self._ramp = float(throttle)
+        else:
+            self._ramp = self._wanted
 
     # ---- Estimates ----
 
@@ -214,9 +232,17 @@ class Racer:
         """The same, at the moment when the car last reported a tile."""
         return min(1.0, self._distance_seen / self.section.length)
 
+    def missing(self, now: float) -> bool:
+        """The car has been driving without reading any track."""
+        too_far = self._distance - self._distance_seen > MAX_MISSING
+        return too_far and now - self.last_seen > MISSING_SECONDS
+
     def overdue(self, now: float) -> bool:
-        too_far = self._distance > self.section.length * OVERDUE_FACTOR
-        return not self.lost and not self.held_up and too_far and now - self._entered > OVERDUE_MINIMUM
+        longest = self.section.length * OVERDUE_FACTOR
+        slowest = min(self.section.speed, self.track.learn_throttle)
+        elapsed = now - self._entered
+        too_long = self._distance > longest or elapsed > longest / slowest
+        return not self.lost and not self.held_up and too_long and elapsed > OVERDUE_MINIMUM
 
     def lap_share(self) -> float:
         """Estimated place on the track, 0 to 1."""

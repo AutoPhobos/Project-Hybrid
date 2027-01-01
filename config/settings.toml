@@ -13,7 +13,8 @@ learn_throttle_max = 30     # if the car does not move, the throttle rises up to
 
 # ---- Racing ----
 race_straight_extra = 6     # the first race lap: this much more throttle on straights
-response_seconds = 0.25     # how slowly the car follows the throttle. Higher: it brakes earlier
+acceleration = 100          # throttle steps per second. Much more, and the wheels spin
+braking = 120               # the same for slowing down before a curve
 
 # ---- Getting faster ----
 straight_step = 2           # more throttle after every clean pass on straights (at least)

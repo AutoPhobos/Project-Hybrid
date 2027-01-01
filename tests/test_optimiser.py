@@ -148,7 +148,7 @@ def test_gets_faster_finds_the_limits_and_remembers_them(tmp_path):
     """The hairpin allows about 35. One exit for its speed, and perhaps one for the braking point."""
     sim = Simulation(tmp_path)
     sim.controller.start()
-    assert "off the track" in sim.run_until_stopped()
+    assert "probably off" in sim.run_until_stopped()
     hairpin = sim.controller.driver.track.sections[4]
     assert hairpin.limit is not None
     laps = sim.controller.driver.lap_times
@@ -183,7 +183,7 @@ def test_stop_button_and_lost_data_do_not_count_as_leaving_the_track(tmp_path):
     assert all(section.limit is None for section in sim.controller.driver.track.sections)
 
 
-TIGHT = Piece(0x0B, 0.2, max_speed=0.45)
+TIGHT = Piece(0x0B, 0.2, max_speed=0.32)
 
 
 @pytest.mark.parametrize("training", ["careful", "normal", "fast"])
@@ -216,7 +216,7 @@ def test_reset_speeds(tmp_path):
     sim.run_until_stopped()
     sim.controller.reset_speeds()
     sections = sim.controller.driver.track.sections
-    assert [section.speed for section in sections] == [26, 26, 20, 26, 20]
+    assert [section.speed for section in sections] == [30, 30, 24, 30, 24]
     assert all(section.limit is None for section in sections)
 
     sim.car.put_back()  # the reset is in the file too
@@ -231,7 +231,7 @@ def test_reset_is_ignored_while_driving(tmp_path):
     sim.controller.reset_speeds()  # no track yet
     sim.controller.start()
     sim.run_until_learned()
-    sim.run(30)
+    sim.run(8)
     before = speeds(sim.controller.driver.track)
     sim.controller.reset_speeds()
     assert speeds(sim.controller.driver.track) == before
