@@ -48,9 +48,14 @@ LEFT = Piece(0x03, 0.35, max_speed=0.56, turn=-1)
 HAIRPIN_LEFT = Piece(0x05, 0.50, max_speed=0.35, turn=-1)
 RADIUS = 0.34  # m, of all curves, in the middle of the track
 
-# A closed loop. Identical pieces in a row are there on purpose: this car reports
+RIGHT = Piece(0x04, 0.35, max_speed=0.56, turn=1)
+
+# Identical pieces in a row are there on purpose: this car reports
 # them as one long tile, which is what the real car may do too.
 DEMO_TRACK = (START, STRAIGHT, STRAIGHT, LEFT, LEFT, STRAIGHT, STRAIGHT, STRAIGHT, HAIRPIN_LEFT)
+
+# The layout of our own real track. Unlike the one above, its ends really meet.
+REAL_TRACK = (START, RIGHT, LEFT, STRAIGHT, *[RIGHT] * 4, LEFT, STRAIGHT, STRAIGHT, *[RIGHT] * 3)
 
 
 class SimCar:
@@ -190,6 +195,8 @@ class SimCar:
         # and change only the bytes we understand.
         data = bytearray.fromhex("af 01 00 00 00 00 00 00 00 00 00 a0 ff 00 df 00 00 00 47")
         data[2] = 0x9C  # gravity: -1 g
+        sideways = self.piece.turn * self.speed**2 / RADIUS / 9.81 * 100
+        data[3] = round(max(-127, min(127, -sideways))) % 256
         data[9] = self._counter
         data[10] = self.battery_raw
         data[11] = self.pieces % 256

@@ -4,7 +4,7 @@ A Windows app in Python that drives a Carrera HYBRID car by itself over Bluetoot
 
 > Hobby project, not connected to Carrera or Stadlbauer Marketing + Vertrieb GmbH. "Carrera" and "HYBRID" are their trademarks.
 
-![The dashboard with three simulated cars](docs/dashboard.png)
+![The dashboard with a simulated car on the layout of our real track](docs/dashboard.png)
 
 *The dashboard, driving three simulated cars.*
 
@@ -212,6 +212,7 @@ project_hybrid/driver.py     learns first, then races
 project_hybrid/session.py    one car: connection, controller and log file
 project_hybrid/garage.py     all cars: find, start together, stop together
 project_hybrid/line.py       racing lines: where in the lane, how much steering
+project_hybrid/layout.py     the shape of the track for the map, live from the pieces driven over
 project_hybrid/traffic.py    keeps the cars apart
 project_hybrid/server.py     dashboard server, project_hybrid/web/ is the page
 project_hybrid/recorder.py   writes logs/, log_report.py summarises a log
@@ -222,6 +223,16 @@ tests/                       pytest tests
 tools/                       script that makes the reference frames from protocol.js
 docs/                        the screenshot
 ```
+
+## The map
+
+The dashboard draws the track that is really there, and it grows piece by piece while a car finds it. The white arrow on start/finish shows the driving direction.
+
+- **Live:** while the car learns or looks for its place, you see only what it has driven over since the start
+- **The track being driven:** the learned track, as soon as two laps match
+- If the saved track does not fit what the car reads, the live map comes back until the new one is learned. If you know that you have rebuilt the track, press "I changed the track" first, that is faster
+
+The normal curves (`0x03`, `0x04`) turn by 60 degrees per piece. With that, the pieces from the log of our own track close to a loop without a gap. The app has to measure other curves, from how hard the car is pushed to the side, and it needs some fast laps for that. If one looks wrong, add `angle = 30` (or what fits) to that tile in `config/tiles.toml`. How wide the road is drawn is not measured. Bridges are not shown.
 
 ## What is known about the car
 

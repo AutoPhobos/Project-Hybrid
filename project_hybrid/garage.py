@@ -17,7 +17,7 @@ from project_hybrid.line import DEFAULT_LINE, LINES, MAX_LINE_STEER, MIN_LINE_ST
 from project_hybrid.protocol import MAX_THROTTLE
 from project_hybrid.session import Session
 from project_hybrid.settings import DEFAULT_TRAINING, Settings, load_training
-from project_hybrid.simcar import SimCar
+from project_hybrid.simcar import REAL_TRACK, SimCar
 from project_hybrid.steering_test import SteeringTest, load_steering, save_steering
 from project_hybrid.tiles import TileType
 
@@ -68,7 +68,7 @@ class Garage:
         self.selected.clear()
         if simulated:
             for number, (top_speed, place) in enumerate(SIMULATED_CARS, start=1):
-                sim_car = SimCar(top_speed=top_speed)
+                sim_car = SimCar(REAL_TRACK, top_speed=top_speed)
                 sim_car.start = place * sim_car.track_length
                 sim_car.put_back()
                 self._add(Car(f"sim{number}", f"Simulated car {number}", None), sim_car)

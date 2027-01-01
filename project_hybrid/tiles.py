@@ -15,6 +15,7 @@ class TileType:
     name: str
     kind: str  # "straight" or "curve"
     confirmed: bool  # True only after a check on the real track
+    angle: int | None = None  # degrees that one piece turns; None: see layout.py
 
     @property
     def turn(self) -> int:
@@ -46,7 +47,10 @@ def load_tiles(path: Path = DEFAULT_PATH) -> dict[int, TileType]:
             raise ValueError(f'{path}: [{key}] needs kind = "straight" or kind = "curve"')
         if not isinstance(entry.get("confirmed"), bool):
             raise ValueError(f"{path}: [{key}] needs confirmed = true or confirmed = false")
-        tiles[code] = TileType(code, entry["name"], entry["kind"], entry["confirmed"])
+        angle = entry.get("angle")
+        if angle is not None and not (type(angle) is int and 0 < angle <= 270):
+            raise ValueError(f"{path}: [{key}] needs an angle from 1 to 270, or none at all")
+        tiles[code] = TileType(code, entry["name"], entry["kind"], entry["confirmed"], angle)
     return tiles
 
 

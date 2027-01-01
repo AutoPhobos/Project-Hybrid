@@ -37,11 +37,7 @@
 
   <main>
     <section id="circuit" aria-label="Track">
-      <svg viewBox="0 0 800 500" aria-hidden="true">
-        <g id="road"></g>
-        <g id="markers"></g>
-      </svg>
-      <div id="infield">
+      <div id="panel">
         <div id="message">
           <div id="lights" aria-hidden="true" hidden><i></i><i></i><i></i></div>
           <ol id="standings" hidden></ol>
@@ -54,6 +50,11 @@
         </div>
         <p id="hint">Stop and the spacebar stop all cars.</p>
       </div>
+      <p id="legend"></p>
+      <svg viewBox="0 0 800 460" aria-hidden="true">
+        <g id="road"></g>
+        <g id="markers"></g>
+      </svg>
     </section>
 
     <aside>
@@ -83,7 +84,7 @@
 
     <section id="sections" hidden>
       <h2>Learned track<span class="whose"></span></h2>
-      <p>Order and length of the sections are measured. The shape of the drawing is not: the car can't report it. The yellow line is where the car should drive, as seen from the car. The app can't check if it really does, so watch the car.</p>
+      <p>The pieces, their order and the curves in the drawing come from the car. The width of the road does not. The yellow line is where the car should drive, as seen from the car. The app can't check if it really does, so watch the car.</p>
       <div class="scroll">
         <table>
           <thead><tr><th>Section</th><th>Tile</th><th>Pieces (estimate)</th><th>Throttle</th><th>Limit found</th></tr></thead>

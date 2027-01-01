@@ -178,6 +178,7 @@ class TrackMap:
     version: int = VERSION
     line: str = "centre"  # the speeds and limits in the sections were found with this line
     other_lines: dict[str, dict] = field(default_factory=dict)  # the same for the other lines
+    angles: dict[int, int] = field(default_factory=dict)  # measured degrees by tile code, see layout.py
 
     @classmethod
     def from_laps(cls, a: Lap, b: Lap, learn_throttle: int) -> "TrackMap":
@@ -291,6 +292,7 @@ class TrackStore:
                     VERSION,
                     data.get("line", "centre"),
                     data.get("other_lines", {}),
+                    {int(code): angle for code, angle in data.get("angles", {}).items()},
                 )
             except (ValueError, TypeError, KeyError):
                 continue  # damaged, or from another version: the track gets learned again

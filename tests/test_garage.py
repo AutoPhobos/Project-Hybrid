@@ -11,6 +11,7 @@ from project_hybrid.connection import Car, CarNotFound
 from project_hybrid.garage import Garage
 from project_hybrid.protocol import SEND_INTERVAL_S
 from project_hybrid.settings import Settings
+from project_hybrid.simcar import DEMO_TRACK
 from project_hybrid.tiles import load_tiles
 from project_hybrid.traffic import Position, ceiling
 
@@ -25,6 +26,11 @@ class Race:
         self.sessions = [self.garage.sessions[car] for car in cars]
         for session in self.sessions:
             session.controller._clock = lambda: self.now
+            car = session.sim_car
+            share = car.start / car.track_length
+            car.track, car.track_length = DEMO_TRACK, sum(piece.length for piece in DEMO_TRACK)
+            car.start = share * car.track_length
+            car.put_back()
         self.smallest_gap = float("inf")
         self.run(0.5)
 
