@@ -54,9 +54,10 @@ git pull
 What happens after Start:
 
 1. On a new track, the car drives slowly until it finds start/finish, and learns until two laps match.
-2. On a track it knows, it finds its place after a few tiles and races at once. No slow lap needed.
+2. On a track it knows, it finds its place after a few tiles and races. The first lap is gentle: it begins with 70 % of the learned speeds and ends with all of it.
 3. It gets faster all around the lap: every section gets more throttle right after the car has passed it cleanly.
 4. When it leaves the track, the app stops it and remembers why: the curve was too fast, or the car braked too late. A straight is never made slower because of the curve behind it. Put the car back and press Start.
+5. If it flies off again and again without completing a lap, the whole track gets 20 % slower each time, not only the curve where it happened. It gets faster again as soon as it completes laps.
 
 Press Stop before you lift the car off. Otherwise the app thinks it left the track. "Reset speeds and limits" below the track undoes that.
 
@@ -66,7 +67,7 @@ It stops by itself when the car sends no data for 1 second, reads no track tile 
 
 ## Several cars
 
-1. Let **one car learn the track alone** first. On a new track, the app refuses to start several cars.
+1. Let **one car learn the track alone** first. On a new track, the app refuses to start several cars. Another car can use this map, but starts with only 60 % of the speeds and finds its own limits. Two cars can hold very different speeds in curves.
 2. Press Stop, put all cars on the track, in the same direction and well apart, and switch them on.
 3. Press **Find cars**, tick the ones that should drive, and press Start.
 

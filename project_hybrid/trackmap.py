@@ -19,8 +19,9 @@ START_TILE = 0x01
 MAX_DIFFERENCE = 0.25  # as a share of the section
 MAX_DIFFERENCE_SECONDS = 0.25  # short sections are measured less exactly
 
-# A car that uses the map of another one starts with this much less throttle.
-OTHER_CAR_MARGIN = 5
+# A car that uses the map of another one starts with this share of its speeds. Two cars of the same
+# kind can hold very different speeds in curves, and flying off takes longer than a few more laps.
+OTHER_CAR_SHARE = 0.6
 
 
 @dataclass(frozen=True)
@@ -179,6 +180,7 @@ class TrackMap:
     line: str = "centre"  # the speeds and limits in the sections were found with this line
     other_lines: dict[str, dict] = field(default_factory=dict)  # the same for the other lines
     angles: dict[int, int] = field(default_factory=dict)  # measured degrees by tile code, see layout.py
+    exits: int = 0  # so often in a row the car left this track without a complete lap in between
 
     @classmethod
     def from_laps(cls, a: Lap, b: Lap, learn_throttle: int) -> "TrackMap":
@@ -293,6 +295,7 @@ class TrackStore:
                     data.get("line", "centre"),
                     data.get("other_lines", {}),
                     {int(code): angle for code, angle in data.get("angles", {}).items()},
+                    data.get("exits", 0),
                 )
             except (ValueError, TypeError, KeyError):
                 continue  # damaged, or from another version: the track gets learned again
@@ -300,12 +303,13 @@ class TrackStore:
 
     def _careful_copy(self, track: TrackMap) -> TrackMap:
         for section in track.sections:
-            speed = (section.clean or section.speed) - OTHER_CAR_MARGIN
+            speed = round((section.clean or section.speed) * OTHER_CAR_SHARE)
             section.speed = max(speed, self._slowest)
-            # The limits stay as a first guess. Without too_fast, they rise slowly if all goes well.
-            section.clean = section.too_fast = None
+            # The limits of another car say nothing about this one.
+            section.limit = section.clean = section.too_fast = None
             section.passes = 0
         track.best_lap = None
+        track.exits = 0
         track.other_lines = {}
         return track
 

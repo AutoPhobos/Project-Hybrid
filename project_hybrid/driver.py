@@ -194,12 +194,23 @@ class Driver:
             return Problem("a section takes much too long, is the car off the track?", True)
         return None
 
+    def last_place(self, throttle: int) -> str:
+        """Where the car last read a tile, for the log."""
+        where = "at an unknown place"
+        if self.racer and not self.racer.lost:
+            number, tile = self.racer.index + 1, self.racer.section.tile
+            name = self._tiles[tile].name if tile in self._tiles else f"0x{tile:02X}"
+            where = f"in section {number} ({name})"
+        return f"{where} at throttle {throttle}"
+
     def left_track(self) -> None:
         """The car stopped because it probably left the track. Be slower there next time."""
         # Before the race starts there is nothing to lower here. The controller does that.
         if not self.racer or self.racer.lost:
             return
-        for change in self._optimiser.left_track(self.racer.index, self.racer.progress_seen()):
+        index, progress = self.racer.index, self.racer.progress_seen()
+        early = len(self.racer.history) < len(self.track.sections) / 2
+        for change in self._optimiser.left_track(index, progress, self.racer.warm_up_pace, early):
             self._event(change)
         self._store.save(self.track)
 
@@ -216,7 +227,7 @@ class Driver:
         """Accept the map only when two laps match."""
         known = self._store.find(lap)
         if known:
-            self._race(known, now, "This track is already known")
+            self._race(known, now, "This track is already known", warm_up=True)
             return
         for earlier in self._laps:
             if same_layout(earlier, lap):
@@ -240,7 +251,8 @@ class Driver:
         index = self._locator.on_tile(tile, self._distance)
         if index is not None:
             self._locator = None
-            self._race(self._known_track, now, f"Known track, the car is in section {index + 1}", index)
+            text = f"Known track, the car is in section {index + 1}"
+            self._race(self._known_track, now, text, index, warm_up=True)
             self._confirmed = False
         elif self._locator.failed:
             # One misread tile is enough for this, so try again before giving up.
@@ -251,13 +263,15 @@ class Driver:
                 self._locator = Locator(self._known_track.sections, entered=True)
                 self._locator.on_tile(tile)
 
-    def _race(self, track: TrackMap, now: float, text: str, index: int = 0) -> None:
+    def _race(
+        self, track: TrackMap, now: float, text: str, index: int = 0, warm_up: bool = False
+    ) -> None:
         self._event(f"{text}. Race mode starts")
         self.mode = "racing"
         self.track = track
         track.use_line(self._line.key)
         self._plan = LinePlan(track.sections, self._tiles, self._shown_line)
-        self.racer = Racer(track, self.settings, now, index)
+        self.racer = Racer(track, self.settings, now, index, warm_up)
         self._optimiser = Optimiser(track, self.settings, self._tiles, self._slowest)
         self._wrong_laps = 0
         self._last_misread = set()
@@ -281,6 +295,7 @@ class Driver:
         if fits:
             self._wrong_laps = 0
             self._confirmed = True
+            self.track.exits = 0
             if self.track.best_lap is None or lap.time < self.track.best_lap:
                 self.track.best_lap = round(lap.time, 3)
             if not self._cap_hint_given and self._optimiser.straights_at_cap():
