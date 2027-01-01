@@ -14,7 +14,7 @@ Nothing here has been tested on a real car yet.
 | 2 | Listen mode: log packets and tiles, stop button | built, simulation only |
 | 3 | Learn mode: record the track map | built, simulation only |
 | 4 | Race mode: fast on straights, slow before curves | built, simulation only |
-| 5 | Optimiser | not started |
+| 5 | Optimiser: faster every clean lap, remembers limits | built, simulation only |
 | 6 | Dashboard | not started |
 
 ## Setup on Windows
@@ -73,6 +73,7 @@ project_hybrid/controller.py decides what the car gets
 project_hybrid/safety.py     the watchdog: when must the car stop
 project_hybrid/trackmap.py   laps, sections, the learned track as a file in tracks/
 project_hybrid/racer.py      race mode: where is the car, when to slow down
+project_hybrid/optimiser.py  raises the speed per section, remembers the limits
 project_hybrid/driver.py     learns first, then races
 project_hybrid/session.py    ties connection, controller and log file together
 project_hybrid/server.py     dashboard server, project_hybrid/web/ is the page
