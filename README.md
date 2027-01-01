@@ -13,7 +13,8 @@ A Windows app in Python that drives a Carrera HYBRID car by itself over Bluetoot
 **Everything works in the simulation. Nothing has been tested on a real car yet.**
 
 - One button: connect, learn the track with slow laps, race, get faster every clean lap
-- Slows down before curves, and remembers where the car left the track
+- Full throttle on straights, brakes as late as it has learned to, and remembers how fast each curve can be taken
+- Keeps going when a tile is misread: it finds its place again without a slow lap
 - Several cars at once, each with its own speeds, keeping their distance
 - Stop button, spacebar and automatic stops when something goes wrong
 - Live dashboard with track, lap times, battery and log
@@ -53,8 +54,8 @@ What happens after Start:
 
 1. On a new track, the car drives slowly until it finds start/finish, and learns until two laps match.
 2. On a track it knows, it finds its place after a few tiles and races at once. No slow lap needed.
-3. It gets faster every clean lap.
-4. When it leaves the track, the app stops it and remembers to be slower there. Put the car back and press Start.
+3. It gets faster all around the lap: every section gets more throttle right after the car has passed it cleanly.
+4. When it leaves the track, the app stops it and remembers why: the curve was too fast, or the car braked too late. A straight is never made slower because of the curve behind it. Put the car back and press Start.
 
 Press Stop before you lift the car off. Otherwise the app thinks it left the track. "Reset speeds and limits" below the track undoes that.
 
@@ -71,22 +72,24 @@ It stops by itself when the car sends no data for 1 second, reads no track tile 
 - All cars start together. **Whatever stops one car stops all of them**, because it may be in the way.
 - Every car has its own speeds and limits. A car that is new on a known track starts a bit slower than the one that learned it.
 - A car that gets too close to another one slows down. This works with estimated places, so it avoids most collisions, not all. To change the distance, add for example `min_gap_seconds = 2.0` to `config/settings.toml` (normally 1.5).
-- A lap in which a car was held up does not make it faster. Cars train best alone.
+- A section in which a car was held up does not count as practice. Cars train best alone.
 - Click the name of a car to see its laps, log and speeds.
 
 ## Top throttle
 
 The car's maximum is 127. The app starts with a limit of 40, to be on the safe side. Change it with **Top throttle** at the top of the dashboard while the car stands still. The app remembers it.
 
-The car does not jump to the new value: it still gets faster step by step after every clean lap. With a higher limit it will leave the track more often, and at a higher speed. Go up in steps, for example 60, then 80.
+**If the car is slow on the straights, look here first.** At 40 it gets less than a third of its throttle, and it can't go faster, however long it trains. When the straights have reached the limit, the log says so.
+
+The car does not jump to the new value: it still gets faster step by step. With a higher limit it will leave the track more often, and at a higher speed. Go up in steps, for example 60, then 80.
 
 ## Train faster
 
 Choose the training mode at the top of the dashboard:
 
-| Mode | Learning laps | Steps per clean lap |
+| Mode | Learning laps | Steps per clean pass |
 |---|---|---|
-| careful | throttle 20 | +2 on straights, +1 in curves |
+| careful | throttle 20 | 8 % on straights, 4 % in curves |
 | normal | throttle 24 | twice as big |
 | fast | throttle 28 | four times as big |
 
@@ -95,7 +98,7 @@ Once the car has left the track somewhere, the steps there get smaller near the 
 More tips:
 
 - Put the car just before start/finish when it has to learn a new track. That saves almost a lap.
-- If you have rebuilt the track, press "I changed the track". The app usually notices by itself, but only after driving up to a lap with the old speeds.
+- If you have rebuilt the track, press "I changed the track". The app usually notices by itself, but only after driving one or two laps with the old speeds.
 
 ## Settings
 
@@ -109,7 +112,9 @@ More tips:
 | "No car found" | Switch the car on, close the Carrera app on your phone, switch Bluetooth on in Windows |
 | The car does not move | Raise `learn_throttle` and `learn_throttle_max` in `config/settings.toml` |
 | It is too fast in the first laps | Lower `learn_throttle` |
-| It slows down too late before curves | Raise `brake_share` |
+| It always brakes too late before curves, even after several tries | Raise `response_seconds` |
+| It is slow on straights | Raise **Top throttle**, see above |
+| The log often says "tiles that did not fit" | Clean the track and the car's sensor underneath. The app copes with single ones |
 | It never finishes learning | Look at the log: a tile may be read differently in every lap |
 | "Port 8000 is in use" | The app is already running. Close the other black window |
 | Python is missing and can't be installed | Install [Python 3.13](https://www.python.org/downloads/windows/), then start `start.bat` again |
@@ -155,8 +160,8 @@ project_hybrid/connection.py Bluetooth link, simulated link, 45 ms command strea
 project_hybrid/controller.py decides what the car gets
 project_hybrid/safety.py     the watchdog: when must the car stop
 project_hybrid/trackmap.py   laps, sections, the learned track as a file in tracks/
-project_hybrid/racer.py      race mode: where is the car, when to slow down
-project_hybrid/optimiser.py  raises the speed per section, remembers the limits
+project_hybrid/racer.py      race mode: where is the car, when to brake
+project_hybrid/optimiser.py  raises the speed per section, learns limits and braking points
 project_hybrid/driver.py     learns first, then races
 project_hybrid/session.py    one car: connection, controller and log file
 project_hybrid/garage.py     all cars: find, start together, stop together
@@ -182,6 +187,8 @@ Unknown:
 - all other tile codes
 - whether two identical tiles in a row show up as one
 - how long the car keeps driving when commands stop
+- how fast it follows the throttle, and how hard it slows down without throttle (the app assumes 0.25 s and learns the rest)
+- how often it misreads tiles
 - the battery scale
 - the full layout of a notification
 
