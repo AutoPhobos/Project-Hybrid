@@ -10,10 +10,10 @@ A Windows app in Python that drives a Carrera HYBRID car by itself over Bluetoot
 
 ## Status
 
-**Everything works in the simulation. Nothing has been tested on a real car yet.**
+**Tested on one real car so far:** connecting, learning the track, finding its place and racing. The first races ended beside the track, because the throttle jumped and the wheels spun. The smooth throttle that should fix this has only been tested in the simulation and against the log of that drive.
 
 - One button: connect, learn the track with slow laps, race, get faster every clean lap
-- Full throttle on straights, brakes as late as it has learned to, and remembers how fast each curve can be taken
+- Speeds up and brakes smoothly, brakes as late as it has learned to, and remembers how fast each curve can be taken
 - Keeps going when a tile is misread: it finds its place again without a slow lap
 - Racing lines: outside before the curve, inside at the apex, and out again
 - Several cars at once, each with its own speeds, keeping their distance
@@ -62,7 +62,7 @@ Press Stop before you lift the car off. Otherwise the app thinks it left the tra
 
 The car also stops when you close the dashboard, reload the page or press Ctrl+C. Closing the black window should stop it too, but that is not tested yet.
 
-It stops by itself when the car sends no data for 1 second, reads no track tile for 3 seconds, or stays in one section much too long.
+It stops by itself when the car sends no data for 1 second, reads no track tile for 3 seconds, or stays in one section much too long. In a race it also stops when it has driven a bit more than one piece of track without reading any.
 
 ## Several cars
 
@@ -137,7 +137,9 @@ More tips:
 | "No car found" | Switch the car on, close the Carrera app on your phone, switch Bluetooth on in Windows |
 | The car does not move | Raise `learn_throttle` and `learn_throttle_max` in `config/settings.toml` |
 | It is too fast in the first laps | Lower `learn_throttle` |
-| It always brakes too late before curves, even after several tries | Raise `response_seconds` |
+| The wheels spin or the car swerves when it speeds up | Lower `acceleration` in `config/settings.toml`, for example to 70 |
+| It swerves when it brakes, or brakes too late before curves | Lower `braking`, for example to 90. Then it brakes earlier and more gently |
+| It speeds up too gently on long straights | Raise `acceleration` a little. At about 140 the wheels of our car started to spin |
 | It is slow on straights | Raise **Top throttle**, see above |
 | The log often says "tiles that did not fit" | Clean the track and the car's sensor underneath. The app copes with single ones |
 | It never finishes learning | Look at the log: a tile may be read differently in every lap |
@@ -204,22 +206,30 @@ docs/                        the screenshot
 
 ## What is known about the car
 
+Found in the log of our first real drive:
+
+- A notification contains the **speed** of the wheels (byte 16), in about the same number as the throttle: at throttle 58 it reports about 57
+- It also contains the acceleration in three directions, in 0.01 g: byte 1 forwards, byte 2 up and down, byte 3 sideways. In right curves byte 3 is negative, in left curves positive
+- Tile code `0x00` means: no track here. The car reported it after every time it left the track
+- One piece of track is about 36 long in "speed x seconds", so one unit of speed is about 0.01 m/s
+- The car follows the throttle at once. When it jumps by about 65 or more, the wheels spin and the car slides off. It survived jumps of 51
+- Identical pieces in a row show up as one long tile
+- Right and left curves (`0x04`, `0x03`) and straights (`0x02`) fit the sideways acceleration
+
 Checked on a real car by HybridX, not yet by us:
 
-- lane assist levels, steering byte, and tile `0x01` as start/finish
+- lane assist levels, steering byte, and tile `0x01` as start/finish (we have seen that one, too)
 
 Unknown:
 
 - all other tile codes
-- whether two identical tiles in a row show up as one
 - how long the car keeps driving when commands stop
-- how fast it follows the throttle, and how hard it slows down without throttle (the app assumes 0.25 s and learns the rest)
 - how often it misreads tiles
 - how far a steering value moves the car in its lane while lane keeping is on, and whether a racing line makes it faster
 - the battery scale
-- the full layout of a notification
+- the rest of a notification: byte 11 counts up with the distance, byte 15 is 8 for about a second after start/finish
 
-The simulated car makes up its speeds, lengths and timings. It takes the worst case where the real behaviour is unknown: it reports identical neighbouring tiles as one, and it keeps driving when commands stop. In the simulation a racing line is not faster, because nobody knows if it is.
+The simulated car uses the top speed, the length of a piece, the grip and the sliding from that log. How fast a curve can be driven is made up. Otherwise it takes the worst case where the real behaviour is unknown: it reports identical neighbouring tiles as one, and it keeps driving when commands stop. In the simulation a racing line is not faster, because nobody knows if it is.
 
 ## Credits
 
