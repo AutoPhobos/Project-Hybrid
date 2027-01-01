@@ -74,6 +74,14 @@ def test_start_button_connects_and_drives_and_stop_button_stops(client):
         assert not state["driving"]
 
 
+def test_simulated_tracks_stay_away_from_the_real_car(client, session, tmp_path):
+    assert session.controller.store.folder == tmp_path / "tracks" / "real"
+    with client.websocket_connect("/ws") as socket:
+        socket.send_json({"action": "connect", "simulated": True})
+        wait_for(socket.receive_json, lambda s: s["connection"] == "connected")
+        assert session.controller.store.folder == tmp_path / "tracks" / "simulated"
+
+
 def test_stop_while_connecting_cancels_the_start(client, session, monkeypatch):
     async def slow_open(self, on_data, on_closed):
         await asyncio.sleep(0.5)

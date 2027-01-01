@@ -17,8 +17,7 @@ class Session:
     def __init__(self, settings: Settings, tiles: dict[int, TileType], data_folder: Path):
         self.settings = settings
         self.data_folder = data_folder
-        store = TrackStore(data_folder / "tracks")
-        self.controller = Controller(settings, tiles, store, on_event=self._log_event)
+        self.controller = Controller(settings, tiles, self._store(False), on_event=self._log_event)
         self.simulated = False
         self._connection: CarConnection | None = None
         self._recorder: Recorder | None = None
@@ -92,7 +91,9 @@ class Session:
                     raise RuntimeError("disconnect first to change between real and simulated car")
                 return
             self._connection = None
-        self.simulated = simulated
+        if simulated != self.simulated:
+            self.simulated = simulated
+            self.controller.use_store(self._store(simulated))
         if not self._recorder:
             self._recorder = Recorder(self.data_folder / "logs")
         self.controller.event("Connecting to the simulated car" if simulated else "Searching for the car")
@@ -125,6 +126,10 @@ class Session:
         if self._recorder:
             self._recorder.packet(data, self.controller.throttle)
         self.controller.on_data(data)
+
+    def _store(self, simulated: bool) -> TrackStore:
+        """Separate folders: the real car must never get speeds learned in the simulation."""
+        return TrackStore(self.data_folder / "tracks" / ("simulated" if simulated else "real"))
 
     def _log_event(self, text: str) -> None:
         if self._recorder:

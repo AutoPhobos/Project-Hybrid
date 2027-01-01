@@ -41,6 +41,10 @@ THROTTLE_NEUTRAL = 0xDF
 
 NO_TILE = 0xFF
 
+# Raw battery values for empty and full. An estimate from HybridX, not measured by us.
+BATTERY_EMPTY = 138
+BATTERY_FULL = 155
+
 
 def crc8(data: bytes) -> int:
     """Checksum of a frame: polynomial 0x31, start value 0xFF."""
@@ -97,6 +101,12 @@ def stop_command() -> bytes:
     Send it several times to stop the car: a single frame can get lost.
     """
     return build_command(throttle=0, steer=0, flags=TRACK_MODE | HEADLIGHTS | BRAKE_LIGHT)
+
+
+def battery_percent(raw: int) -> int:
+    """Rough estimate, see BATTERY_EMPTY."""
+    share = (raw - BATTERY_EMPTY) / (BATTERY_FULL - BATTERY_EMPTY)
+    return round(100 * max(0.0, min(1.0, share)))
 
 
 @dataclass(frozen=True)

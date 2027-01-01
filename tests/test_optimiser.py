@@ -118,3 +118,30 @@ def test_ends_up_fast_and_on_the_track(tmp_path, pieces):
     assert sim.controller.driving
     learning, *racing = sim.controller.driver.lap_times
     assert racing[-1] < 0.8 * learning
+
+
+def test_reset_speeds(tmp_path):
+    sim = Simulation(tmp_path)
+    sim.controller.start()
+    sim.run_until_stopped()
+    sim.controller.reset_speeds()
+    sections = sim.controller.driver.track.sections
+    assert [section.speed for section in sections] == [26, 26, 20, 26, 20]
+    assert all(section.limit is None for section in sections)
+
+    sim.car.put_back()  # the reset is in the file too
+    sim.run(1)
+    sim.controller.start()
+    sim.run_until_learned()
+    assert all(section.limit is None for section in sim.controller.driver.track.sections)
+
+
+def test_reset_is_ignored_while_driving(tmp_path):
+    sim = Simulation(tmp_path)
+    sim.controller.reset_speeds()  # no track yet
+    sim.controller.start()
+    sim.run_until_learned()
+    sim.run(30)
+    before = speeds(sim.controller.driver.track)
+    sim.controller.reset_speeds()
+    assert speeds(sim.controller.driver.track) == before

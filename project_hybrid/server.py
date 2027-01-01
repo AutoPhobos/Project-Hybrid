@@ -37,6 +37,8 @@ def create_app(session: Session, port: int) -> FastAPI:
                 session.begin_start(simulated)
             case "connect":
                 session.begin_connect(simulated)
+            case "reset_speeds":
+                session.controller.reset_speeds()
             case "disconnect":
                 session.begin_disconnect()
 

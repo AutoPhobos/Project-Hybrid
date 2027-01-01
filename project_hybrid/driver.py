@@ -85,6 +85,19 @@ class Driver:
             return self._learn_throttle
         return self._rising_throttle(now)
 
+    def running_lap(self, now: float) -> float | None:
+        """Seconds since the car last crossed the line."""
+        return now - self._recorder.line_crossed_at if self._recorder.lap_started else None
+
+    def reset_speeds(self) -> None:
+        """Forget all limits of this track and start again with the first race speeds."""
+        for section in self.track.sections:
+            section.limit = None
+            section.measured_duration = section.duration
+            section.measured_throttle = self.track.learn_throttle
+        self._set_first_speeds(self.track)
+        self._store.save(self.track)
+
     def problem(self, now: float) -> Problem | None:
         """Why the car must stop, as far as the map can tell."""
         if self.racer and self.racer.overdue(now):

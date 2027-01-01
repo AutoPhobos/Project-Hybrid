@@ -1,3 +1,5 @@
+import json
+
 import pytest
 
 from project_hybrid.protocol import THROTTLE_NEUTRAL, stop_command
@@ -87,3 +89,21 @@ def test_short_packets_do_not_count_as_telemetry(tmp_path):
         sim.controller.on_data(b"\xaf\x01")
         sim.controller.next_command()
     assert not sim.controller.driving
+
+
+def test_dashboard_position_follows_the_car(tmp_path):
+    sim = Simulation(tmp_path)
+    assert sim.controller.snapshot()["track"] is None
+    sim.controller.start()
+    sim.run_until_learned()
+    codes = [section.tile for section in sim.controller.driver.track.sections]
+    wrong = 0
+    for _ in range(300):
+        sim.run(0.045)
+        state = sim.controller.snapshot()
+        assert 0 <= state["track"]["progress"] <= 1
+        wrong += codes[state["track"]["index"]] != sim.car.piece.tile
+    assert wrong < 15  # a new tile is known at most one notification later
+    json.dumps(state)
+    sim.controller.stop("stop button")
+    assert sim.controller.snapshot()["track"]["index"] is None
