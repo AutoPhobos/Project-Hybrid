@@ -167,7 +167,7 @@ class Section:
 
 # What belongs to one racing line, see line.py
 LINE_FIELDS = ("speed", "limit", "clean", "too_fast", "passes", "brake_margin", "brake_minimum")
-NEW_LINE_SHARE = 0.9  # a line that was never driven starts with this share of the speeds
+NEW_LINE_SHARE = 0.8  # a line that was never driven starts with this share of the speeds
 
 
 @dataclass

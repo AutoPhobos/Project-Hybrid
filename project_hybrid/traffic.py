@@ -16,6 +16,10 @@ CAR = 15.0  # a car is a bit shorter than this
 
 # A car that follows gets at least this share of the learning throttle, so it keeps moving.
 SLOWEST_SHARE = 0.7
+# At the side of the track, a car holds much less speed in curves than in the middle: on the real
+# track it went wrong at 55 to 70, where 90 was fine in the middle. The steering test uses this speed.
+SIDE_SPEED = 45
+
 GENTLE = 0.4  # slowing down behind another car: this share of braking in settings.toml
 
 
@@ -36,6 +40,7 @@ class Orders:
 
     ceiling: float | None = None  # not faster than this
     pace: float = 1.0  # this share of the speeds the car has learned
+    curve_speed: float | None = None  # not faster than this in curves
     practise: bool = True  # False: only use speeds that have worked, and learn nothing
     strength: int | None = None  # steering for a place at the side. None: see LineChoice.steer
     place: float | None = None  # where in the lane, -1 left to 1 right. None: on the racing line

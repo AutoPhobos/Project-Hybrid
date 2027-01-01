@@ -17,6 +17,7 @@ from project_hybrid.traffic import Orders
 from project_hybrid.trackmap import (
     FIRST_BRAKE_MARGIN,
     LOWEST_BRAKE_MARGIN,
+    START_TILE,
     Lap,
     LapRecorder,
     Locator,
@@ -153,7 +154,9 @@ class Driver:
 
     def throttle(self, now: float, orders: Orders = Orders()) -> int:
         if self.racer:
-            return self.racer.throttle(now, orders.ceiling, orders.pace, orders.practise)
+            return self.racer.throttle(
+                now, orders.ceiling, orders.pace, orders.practise, orders.curve_speed
+            )
         if self._learn_throttle is not None:
             return self._learn_throttle
         return self._rising_throttle(now)
@@ -272,6 +275,11 @@ class Driver:
         track.use_line(self._line.key)
         self._plan = LinePlan(track.sections, self._tiles, self._shown_line)
         self.racer = Racer(track, self.settings, now, index, warm_up)
+        self.racer.curves = frozenset(
+            i
+            for i, section in enumerate(track.sections)
+            if section.tile != START_TILE and not is_straight(section.tile, self._tiles)
+        )
         self._optimiser = Optimiser(track, self.settings, self._tiles, self._slowest)
         self._wrong_laps = 0
         self._last_misread = set()

@@ -16,14 +16,13 @@ from pathlib import Path
 
 from project_hybrid.protocol import ASSIST_HIGH, ASSIST_MEDIUM
 from project_hybrid.racer import Racer
-from project_hybrid.traffic import Orders
+from project_hybrid.traffic import SIDE_SPEED, Orders
 
-TEST_SPEED = 45
 RADIUS = 34.0  # cm, of a normal curve in the middle of the track
-FIRST_STEER = 50
+FIRST_STEER = 30  # some cars may react much more than ours
 MAX_TEST_STEER = 120
 WANTED = 3.5  # cm to the side. Two cars are then 7 cm apart, and each is about 4 cm wide
-ENOUGH = 2.8  # cm
+ENOUGH = 2.4  # cm. More is not much better: with the next step our real car left the track
 HOPELESS = 0.8  # cm; if the strongest lane keeping allows no more than this at 100, weaken it
 FILE_NAME = "steering.json"
 
@@ -61,7 +60,14 @@ class SteeringTest:
                 self._passed = len(racer.history)
                 stop = self._lap_done(dict(lap))
         place = float(self._side) if racer else 0.0
-        return Orders(TEST_SPEED, 1.0, False, self._steer, place, self._assist, stop)
+        return Orders(
+            SIDE_SPEED,
+            practise=False,
+            strength=self._steer,
+            place=place,
+            assist=self._assist,
+            stop=stop,
+        )
 
     def left_track(self) -> str:
         """The car left the track during the test. Returns what that means."""

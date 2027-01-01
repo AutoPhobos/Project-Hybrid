@@ -38,6 +38,9 @@ class Watchdog:
         if now - self._last_telemetry > settings.no_telemetry_seconds:
             return Problem(f"no data from the car for {settings.no_telemetry_seconds:g} s", False)
         if now - self._last_tile_time > settings.no_tile_seconds:
+            if self._tile is None:
+                seconds = f"{settings.no_tile_seconds:g} s"
+                return Problem(f"no track tile for {seconds} after the start, is the car on the track?", False)
             text = f"no track tile for {settings.no_tile_seconds:g} s, is the car off the track?"
             return Problem(text, True)
         if now - self._tile_since > settings.stuck_seconds:

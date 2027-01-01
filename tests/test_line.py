@@ -135,6 +135,14 @@ def test_no_steering_after_a_stop_or_when_lost(tmp_path):
     assert sim.controller.next_command() == protocol.stop_command()
 
 
+def test_line_from_its_key():
+    for line in (LineChoice("racing line", 40), LineChoice()):
+        assert LineChoice.from_key(line.key) == line
+    for key in ("", "zigzag, steering 20", "inside, steering x", "inside, steering 100"):
+        with pytest.raises(ValueError):
+            LineChoice.from_key(key)
+
+
 def test_every_line_has_its_own_limits(tmp_path):
     lap = Lap((1, 3, 2), (1.0, 1.0, 1.0))
     track = TrackMap.from_laps(lap, lap, learn_throttle=20)
@@ -144,7 +152,7 @@ def test_every_line_has_its_own_limits(tmp_path):
 
     line = LineChoice("racing line", 30).key
     track.use_line(line)
-    assert (curve.speed, curve.limit) == (36, None)  # a bit slower, and it may find new limits
+    assert (curve.speed, curve.limit) == (32, None)  # a bit slower, and it may find new limits
     curve.speed = 50
     track.best_lap = 4.5
     assert track.best_laps() == {"centre": 5.0, line: 4.5}
