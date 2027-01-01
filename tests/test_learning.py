@@ -30,7 +30,7 @@ def test_same_layout():
 def test_learns_the_track(tmp_path):
     sim = Simulation(tmp_path)
     sim.controller.start()
-    assert sim.run_until_stopped() == "Stopped: track learned"
+    sim.run_until_learned()
     assert 2.9 < sim.car.distance / sim.car.track_length < 3.1  # one to find the line, two to compare
     assert sim.top_throttle == 20
 
@@ -44,12 +44,12 @@ def test_learns_the_track(tmp_path):
 def test_known_track_needs_only_one_lap(tmp_path):
     first = Simulation(tmp_path)
     first.controller.start()
-    first.run_until_stopped()
+    first.run_until_learned()
 
     second = Simulation(tmp_path)
     second.controller.start()
-    second.run_until_stopped()
-    assert "This track is already known" in second.controller.events
+    second.run_until_learned()
+    assert "This track is already known. Race mode starts" in second.controller.events
     assert second.car.laps == 2
     assert len(list(tmp_path.glob("*"))) == 1
 
@@ -57,20 +57,20 @@ def test_known_track_needs_only_one_lap(tmp_path):
 def test_changed_or_damaged_track_is_learned_again(tmp_path):
     sim = Simulation(tmp_path)
     sim.controller.start()
-    sim.run_until_stopped()
+    sim.run_until_learned()
     (path,) = tmp_path.glob("*.json")
 
     longer = Simulation(tmp_path, SimCar(track=(*DEMO_TRACK[:3], STRAIGHT, *DEMO_TRACK[3:])))
     longer.controller.start()
-    longer.run_until_stopped()
-    assert "Track learned: two laps match" in longer.controller.events
+    longer.run_until_learned()
+    assert "Track learned: two laps match. Race mode starts" in longer.controller.events
 
     for file in tmp_path.glob("*.json"):
         file.write_text("{broken", encoding="utf-8")
     again = Simulation(tmp_path)
     again.controller.start()
-    again.run_until_stopped()
-    assert "Track learned: two laps match" in again.controller.events
+    again.run_until_learned()
+    assert "Track learned: two laps match. Race mode starts" in again.controller.events
 
 
 def test_one_wrong_reading_does_not_get_into_the_map(tmp_path):
@@ -86,7 +86,7 @@ def test_one_wrong_reading_does_not_get_into_the_map(tmp_path):
         return bytes(data)
 
     sim.car._notification = wrong
-    sim.run_until_stopped()
+    sim.run_until_learned()
     assert sim.car.laps == 4  # one lap more than without the wrong reading
     assert 0x0A not in [section.tile for section in sim.controller.driver.track.sections]
 
@@ -96,7 +96,7 @@ def test_throttle_rises_for_a_car_that_does_not_move(tmp_path):
     move = sim.car._move
     sim.car._move = lambda: move() if sim.car._throttle >= 25 else None
     sim.controller.start()
-    assert sim.run_until_stopped() == "Stopped: track learned"
+    sim.run_until_learned()
     assert 25 <= sim.top_throttle <= 30
     assert sim.controller.driver.track.learn_throttle == sim.controller.driver._learn_throttle
 
@@ -115,7 +115,7 @@ def test_gaps_between_tiles_do_not_matter(tmp_path):
 
     sim.car._notification = with_gaps
     sim.controller.start()
-    assert sim.run_until_stopped() == "Stopped: track learned"
+    sim.run_until_learned()
     assert [section.tile for section in sim.controller.driver.track.sections] == [1, 2, 3, 2, 5]
 
 
@@ -141,5 +141,5 @@ def test_throttle_stays_the_same_in_all_learning_laps(tmp_path):
     sim.run(60, until=lambda: sim.controller.driver.mode == "learning")
     throttle = sim.controller.throttle
     seen = set()
-    sim.run(40, until=lambda: seen.add(sim.controller.throttle) or not sim.controller.driving)
-    assert seen <= {throttle, 0}
+    sim.run(40, until=lambda: seen.add(sim.controller.throttle) or sim.controller.driver.mode == "racing")
+    assert seen - {sim.controller.throttle} <= {throttle}

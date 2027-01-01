@@ -13,7 +13,7 @@ Nothing here has been tested on a real car yet.
 | 1 | Protocol, simulated car, tests | built, simulation only |
 | 2 | Listen mode: log packets and tiles, stop button | built, simulation only |
 | 3 | Learn mode: record the track map | built, simulation only |
-| 4 | Race mode | not started |
+| 4 | Race mode: fast on straights, slow before curves | built, simulation only |
 | 5 | Optimiser | not started |
 | 6 | Dashboard | not started |
 
@@ -59,7 +59,7 @@ Start the app, which opens the dashboard in your browser:
 .venv\Scripts\python -m project_hybrid.log_report
 ```
 
-4. Compare the tile order with your track. Correct `config/tiles.toml` and set `confirmed = true` for every code you have checked.
+4. Compare the tile order with your track. Correct the name and kind in `config/tiles.toml` and set `confirmed = true` for every code you have checked.
 
 ## Layout
 
@@ -72,7 +72,8 @@ project_hybrid/connection.py Bluetooth link, simulated link, 45 ms command strea
 project_hybrid/controller.py decides what the car gets
 project_hybrid/safety.py     the watchdog: when must the car stop
 project_hybrid/trackmap.py   laps, sections, the learned track as a file in tracks/
-project_hybrid/driver.py     chooses the throttle
+project_hybrid/racer.py      race mode: where is the car, when to slow down
+project_hybrid/driver.py     learns first, then races
 project_hybrid/session.py    ties connection, controller and log file together
 project_hybrid/server.py     dashboard server, project_hybrid/web/ is the page
 project_hybrid/recorder.py   writes logs/, log_report.py summarises a log

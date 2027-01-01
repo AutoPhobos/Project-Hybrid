@@ -13,6 +13,7 @@ DEFAULT_PATH = Path(__file__).parent.parent / "config" / "tiles.toml"
 class TileType:
     code: int
     name: str
+    kind: str  # "straight" or "curve"
     confirmed: bool  # True only after a check on the real track
 
 
@@ -33,10 +34,16 @@ def load_tiles(path: Path = DEFAULT_PATH) -> dict[int, TileType]:
             raise ValueError(f"{path}: tile 0x{code:02X} is listed twice")
         if not isinstance(entry, dict) or not isinstance(entry.get("name"), str):
             raise ValueError(f'{path}: [{key}] needs a name, like name = "Straight"')
+        if entry.get("kind") not in ("straight", "curve"):
+            raise ValueError(f'{path}: [{key}] needs kind = "straight" or kind = "curve"')
         if not isinstance(entry.get("confirmed"), bool):
             raise ValueError(f"{path}: [{key}] needs confirmed = true or confirmed = false")
-        tiles[code] = TileType(code, entry["name"], entry["confirmed"])
+        tiles[code] = TileType(code, entry["name"], entry["kind"], entry["confirmed"])
     return tiles
+
+
+def is_straight(code: int, tiles: dict[int, TileType]) -> bool:
+    return code in tiles and tiles[code].kind == "straight"
 
 
 def describe_tile(code: int | None, tiles: dict[int, TileType]) -> str:

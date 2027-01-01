@@ -20,6 +20,8 @@ class Settings:
     stop_frames: int = 10
     learn_throttle: int = 20
     learn_throttle_max: int = 30
+    race_straight_extra: int = 6
+    brake_share: float = 0.4
     port: int = 8000
 
     def __post_init__(self):
@@ -30,6 +32,8 @@ class Settings:
                 raise ValueError(f"{field.name} must be a positive number, not {value!r}")
         if self.throttle_cap > MAX_THROTTLE:
             raise ValueError(f"throttle_cap must be at most {MAX_THROTTLE}")
+        if self.brake_share >= 1:
+            raise ValueError("brake_share must be below 1")
         if not self.learn_throttle <= self.learn_throttle_max <= self.throttle_cap:
             raise ValueError("learn_throttle <= learn_throttle_max <= throttle_cap must be true")
 
