@@ -12,7 +12,7 @@ Nothing here has been tested on a real car yet.
 |---|---|---|
 | 1 | Protocol, simulated car, tests | built, simulation only |
 | 2 | Listen mode: log packets and tiles, stop button | built, simulation only |
-| 3 | Learn mode: record the track map | not started |
+| 3 | Learn mode: record the track map | built, simulation only |
 | 4 | Race mode | not started |
 | 5 | Optimiser | not started |
 | 6 | Dashboard | not started |
@@ -70,6 +70,9 @@ project_hybrid/simcar.py     the simulated car and track
 project_hybrid/sim_demo.py   two laps in the simulation
 project_hybrid/connection.py Bluetooth link, simulated link, 45 ms command stream
 project_hybrid/controller.py decides what the car gets
+project_hybrid/safety.py     the watchdog: when must the car stop
+project_hybrid/trackmap.py   laps, sections, the learned track as a file in tracks/
+project_hybrid/driver.py     chooses the throttle
 project_hybrid/session.py    ties connection, controller and log file together
 project_hybrid/server.py     dashboard server, project_hybrid/web/ is the page
 project_hybrid/recorder.py   writes logs/, log_report.py summarises a log
