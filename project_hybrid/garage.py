@@ -438,7 +438,11 @@ class Garage:
             self._battle_pace = max(LOWEST_PACE, self._battle_pace - MORE_CAREFUL)
         if self._stopping_all:
             return
-        reason = f"{self._name(stopped)} stopped, so all cars stop"
+        # Every car has its own log, so this helps if there is only the log of another one.
+        what = "stopped"
+        if stopped.controller.stopped_off_track and stopped.controller.left_at:
+            what = f"left the track {stopped.controller.left_at}"
+        reason = f"{self._name(stopped)} {what}, so all cars stop"
         if self.battle:
             if stopped.controller.stopped_off_track:
                 self.battle.left_track(stopped.number)

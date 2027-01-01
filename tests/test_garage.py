@@ -137,7 +137,9 @@ def test_one_car_off_the_track_stops_all(tmp_path):
     race.run(3.5)
     assert not race.garage.driving
     assert "reads no track" in first.controller.stop_reason
-    assert second.controller.stop_reason == "Car 1 stopped, so all cars stop"
+    reason = second.controller.stop_reason
+    assert reason.startswith("Car 1 left the track ") and reason.endswith(", so all cars stop")
+    assert " at throttle " in reason
 
 
 def test_stop_button_reason_is_the_same_for_all(tmp_path):
@@ -162,8 +164,8 @@ def test_second_car_starts_carefully_with_the_map_of_the_first(tmp_path):
     driver = second.sessions[0].controller.driver
     assert driver.mode == "racing"  # without learning laps
     for mine, other in zip(driver.track.sections, track.sections):
-        assert mine.too_fast is None
-        assert mine.speed == max(other.clean - 5, 20)
+        assert mine.limit is None and mine.too_fast is None
+        assert mine.speed == max(round(other.clean * 0.6), 20)
 
 
 def test_tracks_from_before_several_cars_are_still_used(tmp_path):

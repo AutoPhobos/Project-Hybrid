@@ -32,6 +32,13 @@ NEAR_START = 0.4
 NEAR_END = 0.75
 SHORTER = 0.8  # correction of the length if the car left a straight before its end
 
+# The car flies off again and again without completing a lap: the speeds are wrong everywhere,
+# not only in the curve where it happened. Then the whole track gets this much slower each time.
+# Near the limit, flying off twice in a row is normal, unless it happens right after the start.
+SLOWER_EVERYWHERE = 0.8
+MANY_EXITS = 3
+MANY_EXITS_EARLY = 2
+
 # The car may have left the track by accident. So after this many clean passes at the limit,
 # the limit rises by 1. But it stays step_back below the speed that was too much here.
 RETRY_AFTER = 20
@@ -46,6 +53,7 @@ class Optimiser:
         self._settings = settings
         self._tiles = tiles
         self._slowest = slowest
+        self._pace = 1.0  # when the car left the track, see left_track()
 
     def passed(self, index: int) -> None:
         """The car has passed this section cleanly and is in the next one now."""
@@ -62,8 +70,27 @@ class Optimiser:
         cap = self._settings.throttle_cap
         return all(s.speed >= cap for s in self.track.sections if is_straight(s.tile, self._tiles))
 
-    def left_track(self, index: int, progress: float) -> list[str]:
-        """The car left the track. This was its last known place. Returns what has changed."""
+    def left_track(self, index: int, progress: float, pace: float = 1.0, early: bool = False) -> list[str]:
+        """The car left the track. Returns what has changed.
+
+        index, progress: its last known place.
+        pace: the share of the learned speeds that it was driving with.
+        early: it had not even driven half a lap since the start.
+        """
+        self.track.exits += 1
+        self._pace = pace
+        changes = self._blame(index, progress)
+        if self.track.exits >= (MANY_EXITS_EARLY if early else MANY_EXITS):
+            for section in self.track.sections:
+                section.speed = max(self._slowest, round(section.speed * SLOWER_EVERYWHERE))
+                # Not as a limit: the car may get faster again as soon as it completes laps.
+                section.clean = min(section.clean, section.speed) if section.clean else None
+            times = f"{self.track.exits} times in a row"
+            changes.append(f"Left the track {times} without a complete lap, so the whole track gets slower")
+        return changes
+
+    def _blame(self, index: int, progress: float) -> list[str]:
+        """Find out which speed or which braking was too much, and change that."""
         sections = self.track.sections
         before, section = sections[index - 1], sections[index]
         after = sections[(index + 1) % len(sections)]
@@ -120,6 +147,7 @@ class Optimiser:
                 section.speed = max(section.speed, speed)
 
     def _lower(self, section: Section) -> list[str]:
+        section.speed = max(self._slowest, round(section.speed * self._pace))  # what it really drove
         step_back = max(self._settings.step_back, round(section.speed * STEP_SHARE * 2))
         section.too_fast = section.speed
         section.limit = max(section.speed - step_back, self._slowest)

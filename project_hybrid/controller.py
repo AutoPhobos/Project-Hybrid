@@ -58,6 +58,8 @@ class Controller:
         self.place = 0.0  # where in its lane the car should be, -1 left to 1 right
         self.stop_reason: str | None = None
         self.stopped_off_track = False
+        self.left_at: str | None = None  # where and how fast the car last left the track
+        self._last_throttle = 0  # when the car last reported a tile
         self.events = deque(maxlen=50)  # newest last
         self.recent_tiles = deque(maxlen=12)  # newest last
         self._clock = clock
@@ -112,6 +114,7 @@ class Controller:
         self._track_changed = False
         self._live.restart()
         self.stopped_off_track = False
+        self.left_at = None
         self._watchdog = Watchdog(self.settings, now)
         self.driving = True
         self.steer = steer
@@ -185,6 +188,9 @@ class Controller:
             problem = self._watchdog.problem(now) or self.driver.problem(now)
             if problem:
                 self.stopped_off_track = problem.left_track
+                if problem.left_track:
+                    self.left_at = self.driver.last_place(self._last_throttle)
+                    self.event(f"Left the track {self.left_at}")
                 self.stop(problem.text)
                 if problem.left_track and self.learns_from_mistakes:
                     self._left_track()
@@ -233,6 +239,8 @@ class Controller:
             speed = self.throttle if telemetry.speed is None else telemetry.speed
             self.driver.on_speed(speed, now, telemetry.pieces)
             self.driver.on_tile(telemetry.tile, now)
+            if telemetry.tile is not None:
+                self._last_throttle = self.throttle
             if self.driver.finished:
                 self.stop(self.driver.finished)
         except Exception as error:

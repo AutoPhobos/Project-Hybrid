@@ -36,19 +36,25 @@ MISSING_SECONDS = 0.4
 # When the car has to slow down more than planned, for example because a curve comes early:
 HARD_BRAKING = 1.7  # times braking in settings.toml
 ALMOST_THROUGH = 0.85  # only before this share of a section, the piece count is fully trusted
+# After a start, the car drives the first lap gently: it was put on the track by hand, and the
+# tyres, the battery or the track may not be like the last time.
+WARM_UP_PACE = 0.7  # share of the learned speeds at first, and then more in every section
 NEXT_FROM = 0.6  # from this share of a section on, a strange tile is taken for the next section
 
 
 class Racer:
     """Create one at the moment the car enters a section."""
 
-    def __init__(self, track: TrackMap, settings: Settings, now: float, index: int = 0):
+    def __init__(
+        self, track: TrackMap, settings: Settings, now: float, index: int = 0, warm_up: bool = False
+    ):
         self.track = track
         self.index = index  # the section the car is in
         self.lost = False  # slow, until the order of the tiles shows the place again
         self.last_seen = now  # when the car last reported a tile
         self.misread: list[tuple[int, int]] = []  # what did not fit in this lap: section, tile
         self.lap_fits = True  # False: in this lap, the car was not where the map says
+        self._warm_up = len(track.sections) if warm_up else 0  # sections left to drive gently
         self.held_up = False  # another car was in the way in this section
         self.was_held_up = False  # ... or in an earlier one
         self._settings = settings
@@ -124,7 +130,8 @@ class Racer:
             if self._sure:
                 self.history.append((self.index, self._distance))
             if self._sure and not self.held_up:
-                passed = self.index
+                # Driven gently, it does not show that the learned speed works.
+                passed = None if self._warm_up else self.index
                 self._measure(now)
         else:
             self.misread.append((self.index, tile))
@@ -202,6 +209,7 @@ class Racer:
 
     def _enter(self, index: int, now: float, sure: bool = True) -> None:
         self.index = index
+        self._warm_up = max(0, self._warm_up - 1)
         self._entered = now
         self._distance = self._distance_seen = self._shift = 0.0
         self._counted = 0
@@ -232,6 +240,8 @@ class Racer:
     ) -> int:
         """Changes gradually, so the wheels don't spin. For the other values see traffic.Orders."""
         self.practise = practise
+        if practise:  # the cars in a battle have to start with the same pace
+            pace *= self.warm_up_pace
         target = self.track.learn_throttle if self.lost else self._target_speed(pace)
         if not practise or (ceiling is not None and ceiling < target):
             self.held_up = self.was_held_up = True
@@ -246,6 +256,11 @@ class Racer:
         self._wanted = max(lowest, min(highest, target))
         return round(self._wanted)
 
+    @property
+    def warm_up_pace(self) -> float:
+        """Rises to 1 during the first lap after a start."""
+        return 1 - (1 - WARM_UP_PACE) * self._warm_up / len(self.track.sections)
+
     def _speed_in(self, section: Section) -> float:
         # While practising, the speed is one step higher than what has worked.
         return section.speed if self.practise else min(section.clean or section.speed, section.speed)
@@ -254,7 +269,10 @@ class Racer:
         """As fast as this section allows, but slow enough for all that come after it."""
         sections = self.track.sections
         speed = self._speed_in(self.section) * pace
-        distance = self.section.length - self._distance - self._shift - REACTION_SECONDS * self._speed
+        # For a small difference in speed the braking distance is tiny, so a longer one alone would
+        # hardly change anything. That is why the reserve for the reaction grows, too.
+        reaction = REACTION_SECONDS * self.section.brake_margin * self._speed
+        distance = self.section.length - self._distance - self._shift - reaction
         before = self.section
         for step in range(1, len(sections)):
             following = sections[(self.index + step) % len(sections)]
