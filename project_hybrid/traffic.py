@@ -17,7 +17,7 @@ CAR = 15.0  # a car is a bit shorter than this
 # A car that follows gets at least this share of the learning throttle, so it keeps moving.
 SLOWEST_SHARE = 0.7
 # At the side of the track, a car holds much less speed in curves than in the middle: on the real
-# track it went wrong at 56 to 70, where 90 was fine in the middle. All 44 passes at 45 to 55 went well.
+# track it went wrong at 56 to 70, where 90 was fine in the middle. All 35 passes at 45 to 55 went well.
 SIDE_SPEED = 50
 
 GENTLE = 0.4  # slowing down behind another car: this share of braking in settings.toml
