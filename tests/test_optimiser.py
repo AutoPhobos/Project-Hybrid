@@ -105,7 +105,7 @@ def test_gets_faster_leaves_the_track_once_and_remembers(tmp_path):
     assert sections[4].speed == sections[4].limit == hairpin.limit
     assert max(section.speed for section in sections) == 40
     assert sim.controller.driver.track.best_lap < laps[-1]
-    assert len(list(tmp_path.glob("*"))) == 1
+    assert len(list(tmp_path.glob("car/*"))) == 1
 
 
 def test_stop_button_and_lost_data_do_not_count_as_leaving_the_track(tmp_path):

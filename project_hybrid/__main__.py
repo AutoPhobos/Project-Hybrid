@@ -8,8 +8,8 @@ import threading
 import webbrowser
 from pathlib import Path
 
+from project_hybrid.garage import Garage
 from project_hybrid.server import HOST, CarServer
-from project_hybrid.session import Session
 from project_hybrid.settings import load_settings, load_training
 from project_hybrid.tiles import load_tiles
 
@@ -41,12 +41,12 @@ def main() -> None:
         if probe.connect_ex((HOST, port)) == 0:
             sys.exit(f"Port {port} is in use. Is the app already running? Try {url}")
 
-    server = CarServer(Session(settings, tiles, args.data_folder), port)
+    server = CarServer(Garage(settings, tiles, args.data_folder), port)
     finished = threading.Event()
     if sys.platform == "win32":
         _stop_car_when_window_closes(server, finished)
     print(f"Dashboard: {url}")
-    print("Keep this window open. Ctrl+C stops the car and quits.", flush=True)
+    print("Keep this window open. Ctrl+C stops all cars and quits.", flush=True)
     if not args.no_browser:
         threading.Timer(1, webbrowser.open, [url]).start()
     try:

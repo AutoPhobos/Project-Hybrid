@@ -1,4 +1,4 @@
-"""The dashboard server. It listens on 127.0.0.1 only, so nobody else can reach the car."""
+"""The dashboard server. It listens on 127.0.0.1 only, so nobody else can reach the cars."""
 
 import asyncio
 import contextlib
@@ -8,7 +8,7 @@ import uvicorn
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 from fastapi.staticfiles import StaticFiles
 
-from project_hybrid.session import Session
+from project_hybrid.garage import Garage
 
 HOST = "127.0.0.1"
 WEB_FOLDER = Path(__file__).parent / "web"
@@ -24,27 +24,33 @@ class FreshFiles(StaticFiles):
         return response
 
 
-def create_app(session: Session, port: int) -> FastAPI:
+def create_app(garage: Garage, port: int) -> FastAPI:
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
     allowed_origins = {f"http://{HOST}:{port}", f"http://localhost:{port}"}
 
     def handle(message: dict) -> None:
-        simulated = message.get("simulated") is True
+        car = str(message.get("car"))
         match message.get("action"):
             case "stop":
-                session.stop("stop button")
+                garage.stop("stop button")
             case "start":
-                session.begin_start(simulated)
+                garage.begin_start()
             case "connect":
-                session.begin_connect(simulated)
-            case "training":
-                session.set_training(message.get("mode"))
-            case "track_changed":
-                session.controller.track_changed()
-            case "reset_speeds":
-                session.controller.reset_speeds()
+                garage.begin_connect()
+            case "find":
+                garage.begin_find()
             case "disconnect":
-                session.begin_disconnect()
+                garage.begin_disconnect()
+            case "source":
+                garage.use_simulation(message.get("simulated") is True)
+            case "select":
+                garage.select(car, message.get("selected") is True)
+            case "training":
+                garage.set_training(message.get("mode"))
+            case "track_changed":
+                garage.track_changed()
+            case "reset_speeds":
+                garage.reset_speeds(car)
 
     @app.websocket("/ws")
     async def dashboard(websocket: WebSocket):
@@ -57,7 +63,7 @@ def create_app(session: Session, port: int) -> FastAPI:
 
         async def send_updates():
             while True:
-                await websocket.send_json(session.snapshot())
+                await websocket.send_json(garage.snapshot())
                 await asyncio.sleep(UPDATE_SECONDS)
 
         updates = asyncio.create_task(send_updates())
@@ -68,7 +74,7 @@ def create_app(session: Session, port: int) -> FastAPI:
             pass
         finally:
             # First thing, whatever the reason: page closed, reloaded, or an error above.
-            session.stop("dashboard closed")
+            garage.stop("dashboard closed")
             updates.cancel()
             with contextlib.suppress(asyncio.CancelledError, Exception):
                 await updates
@@ -78,19 +84,19 @@ def create_app(session: Session, port: int) -> FastAPI:
 
 
 class CarServer(uvicorn.Server):
-    """A web server that stops the car first when it shuts down (Ctrl+C)."""
+    """A web server that stops the cars first when it shuts down (Ctrl+C)."""
 
-    def __init__(self, session: Session, port: int):
+    def __init__(self, garage: Garage, port: int):
         config = uvicorn.Config(
-            create_app(session, port),
+            create_app(garage, port),
             host=HOST,
             port=port,
             log_level="warning",
             timeout_graceful_shutdown=2,
         )
         super().__init__(config)
-        self._session = session
+        self._garage = garage
 
     async def shutdown(self, sockets=None):
-        await self._session.disconnect("app closed")
+        await self._garage.disconnect("app closed")
         await super().shutdown(sockets)

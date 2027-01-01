@@ -132,7 +132,8 @@ class FakeBleak:
     """Stands in for bleak's scanner and client, to test BleLink without Bluetooth."""
 
     def __init__(self, names):
-        self.names = names
+        """names: {address: name}"""
+        self.devices = {a: type("Device", (), {"address": a, "name": name})() for a, name in names.items()}
         self.log = []
 
     def install(self, monkeypatch):
@@ -140,15 +141,17 @@ class FakeBleak:
 
         class Scanner:
             @staticmethod
-            async def find_device_by_filter(is_car, timeout):
-                for name in fake.names:
-                    device = type("Device", (), {"name": name})()
-                    if is_car(device, type("Advertisement", (), {"local_name": name})()):
-                        return device
+            async def find_device_by_address(address, timeout):
+                return fake.devices.get(address)
+
+            @staticmethod
+            async def discover(timeout, return_adv):
+                advertisement = type("Advertisement", (), {"local_name": None})()
+                return {address: (device, advertisement) for address, device in fake.devices.items()}
 
         class Client:
             def __init__(self, device, disconnected_callback):
-                fake.device = device
+                fake.log.append(device.address)
 
             async def connect(self):
                 fake.log.append("connect")
@@ -168,25 +171,36 @@ class FakeBleak:
 
 
 def test_ble_link_uses_the_right_car_and_characteristics(monkeypatch):
-    bleak = FakeBleak([None, "Headphones", "HYBRID-A"])
+    bleak = FakeBleak({"A1": "HYBRID", "B2": "HYBRID"})
     bleak.install(monkeypatch)
 
     async def run():
-        link, received = BleLink(), []
+        link, received = BleLink("B2"), []
         await link.open(received.append, lambda: None)
         await link.write(DRIVE)
         await link.close()
-        assert link.name == "HYBRID-A"
         assert received == [b"\x01\x02"]
         assert bleak.log == [
+            "B2",
             "connect",
             ("notify", "6e400003-b5a3-f393-e0a9-e50e24dcca9e"),
             ("write", "6e400002-b5a3-f393-e0a9-e50e24dcca9e", DRIVE, False),
             "disconnect",
         ]
-        # After a drop it must not take another car.
-        bleak.names = ["HYBRID-B"]
+        del bleak.devices["B2"]  # after a drop it must not take another car
         with pytest.raises(CarNotFound):
             await link.open(received.append, lambda: None)
 
     asyncio.run(run())
+
+
+def test_find_cars_tells_cars_with_the_same_name_apart(monkeypatch):
+    bleak = FakeBleak({"A1": "HYBRID", "B2": "HYBRID", "C3": "Headphones", "D4": None})
+    bleak.install(monkeypatch)
+    cars = asyncio.run(connection.find_cars())
+    assert {car.address for car in cars} == {"A1", "B2"}
+    assert len({car.id for car in cars}) == 2
+    assert cars == asyncio.run(connection.find_cars())  # the same id every time
+    bleak.devices.clear()
+    with pytest.raises(CarNotFound):
+        asyncio.run(connection.find_cars())

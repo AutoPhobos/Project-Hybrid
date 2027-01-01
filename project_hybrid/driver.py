@@ -18,6 +18,12 @@ NEAR_END = 0.75  # from this share of a section on, leaving the track may be due
 MAX_RACE_DIFFERENCE = 0.3  # like MAX_DIFFERENCE in trackmap.py, but times vary more in a race
 MAX_WRONG_LAPS = 2  # race laps in a row that do not fit the map, before learning again
 
+# Cars that don't know their place can't avoid each other.
+LEARN_ALONE = (
+    "This track is new. Let one car learn it alone first: tick only that one and take the others "
+    "off the track. They can use its map afterwards."
+)
+
 # If the car stands still after the start, the throttle rises by 1 every RISE_SECONDS.
 RISE_DELAY = 2.0
 RISE_SECONDS = 0.4
@@ -35,10 +41,12 @@ class Driver:
         event: Callable[[str], None],
         slowest: int,
         known_track: TrackMap | None = None,
+        may_learn: bool = True,
     ):
         """
         slowest: no section ever gets less throttle than this.
         known_track: where the car probably is. It races as soon as it has found its place.
+        may_learn: False if other cars are on the track.
         """
         self.settings = settings
         self.mode = "finding its place" if known_track else "looking for start/finish"
@@ -50,6 +58,7 @@ class Driver:
         self._store = store
         self._event = event
         self._slowest = slowest
+        self._may_learn = may_learn
         self._known_track = known_track
         self._locator = Locator(known_track.as_lap().tiles) if known_track else None
         self._confirmed = True  # False: no complete lap has shown yet that the known track is right
@@ -59,6 +68,7 @@ class Driver:
         self._learn_throttle: int | None = None  # fixed once the car moves
         self._laps: list[Lap] = []
         self._wrong_laps = 0
+        self._held_up = False  # another car was in the way in this lap
         self._improving = True  # False once every section is at its maximum
 
     def on_tile(self, tile: int | None, now: float) -> None:
@@ -132,6 +142,12 @@ class Driver:
                         f"gets throttle {section.limit} at most from now on")
         self._store.save(self.track)
 
+    def sent(self, throttle: int, wanted: int, now: float) -> None:
+        """Call with every command: what the car got, and what throttle() had asked for."""
+        if self.racer:
+            self.racer.sent(throttle, wanted, now)
+            self._held_up = self._held_up or throttle < wanted
+
     def _rising_throttle(self, now: float) -> int:
         steps = max(0, int((now - self._started - RISE_DELAY) / RISE_SECONDS))
         return min(self.settings.learn_throttle + steps, self.settings.learn_throttle_max)
@@ -182,6 +198,10 @@ class Driver:
             self._confirmed = True
             if self.track.best_lap is None or lap.time < self.track.best_lap:
                 self.track.best_lap = round(lap.time, 3)
+            if self._held_up:  # the car did not show that it can go this fast
+                self._held_up = False
+                self._store.save(self.track)
+                return
             raised = self._optimiser.clean_lap()
             if self._improving and not raised:
                 self._event("All sections are at their maximum")
@@ -195,12 +215,16 @@ class Driver:
 
     def _timing_fits(self, lap: Lap) -> bool:
         """One more straight in a row of straights does not change the tile order, only the times."""
+        if self.racer.was_held_up:
+            return True  # can't tell
         expected = Lap(lap.tiles, tuple(self.racer.expected))
         measured = Lap(lap.tiles, tuple(self.racer.measured))
         return same_layout(measured, expected, MAX_RACE_DIFFERENCE)
 
     def _learn_again(self, text: str) -> None:
         self._event(text)
+        if not self._may_learn:
+            self.finished = LEARN_ALONE
         self.mode = "learning" if self._recorder.lap_started else "looking for start/finish"
         self.track = self.racer = self._locator = None
         self._laps = []

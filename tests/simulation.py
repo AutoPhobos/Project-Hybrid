@@ -12,7 +12,7 @@ class Simulation:
     def __init__(self, folder, car=None, training="normal", **settings):
         self.now = 1000.0
         self.car = car or SimCar()
-        self.store = TrackStore(folder)
+        self.store = TrackStore(folder, "car", slowest=20)
         self.controller = Controller(Settings(**settings), load_tiles(), self.store, clock=lambda: self.now)
         self.controller.training = load_training()[training]
         self.top_throttle = 0

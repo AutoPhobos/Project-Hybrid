@@ -10,9 +10,9 @@ from pathlib import Path
 
 
 class Recorder:
-    def __init__(self, folder: Path):
+    def __init__(self, folder: Path, label: str):
         folder.mkdir(parents=True, exist_ok=True)
-        self.path = folder / f"{datetime.now():%Y-%m-%d_%H-%M-%S}.jsonl"
+        self.path = folder / f"{datetime.now():%Y-%m-%d_%H-%M-%S}_{label}.jsonl"
         self._file = open(self.path, "a", encoding="utf-8", buffering=1)  # 1 = write every line at once
         self._start = time.monotonic()
 

@@ -11,7 +11,7 @@ def packet(tile):
 
 
 def test_recorder_writes_one_json_object_per_line(tmp_path):
-    recorder = Recorder(tmp_path / "logs")
+    recorder = Recorder(tmp_path / "logs", "car1")
     recorder.event("Connected")
     recorder.packet(packet(2), throttle=0)
     lines = recorder.path.read_text("utf-8").splitlines()  # readable before close()

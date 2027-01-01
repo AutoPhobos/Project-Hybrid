@@ -11,13 +11,11 @@
   <header>
     <h1>Project Hybrid</h1>
     <fieldset id="source">
-      <legend class="hidden">Which car</legend>
-      <label><input type="radio" name="source" value="real" checked> Real car</label>
+      <legend class="hidden">Which cars</legend>
+      <label><input type="radio" name="source" value="real" checked> Real cars</label>
       <label><input type="radio" name="source" value="simulated"> Simulation</label>
     </fieldset>
     <label>Training <select id="training"></select></label>
-    <p id="car">Not connected</p>
-    <p id="battery" title="The battery scale is an estimate and not confirmed."></p>
     <button id="connect" class="quiet" title="Connects without driving. Push the car by hand to check the tile codes.">Connect and listen</button>
     <button id="disconnect" class="quiet">Disconnect</button>
   </header>
@@ -26,7 +24,7 @@
     <section id="circuit" aria-label="Track">
       <svg viewBox="0 0 800 500" aria-hidden="true">
         <g id="road"></g>
-        <g id="marker" hidden><circle r="17"/><circle r="7"/></g>
+        <g id="markers"></g>
       </svg>
       <div id="infield">
         <div id="message">
@@ -37,30 +35,36 @@
           <button id="start">Start</button>
           <button id="stop">Stop</button>
         </div>
-        <p id="hint">The spacebar stops the car too.</p>
+        <p id="hint">Stop and the spacebar stop all cars.</p>
       </div>
     </section>
 
     <aside>
       <section>
-        <h2>Laps</h2>
+        <h2>Cars</h2>
+        <p id="no-cars">Start looks for your car. With several cars, find them first and tick the ones that should drive.</p>
+        <ul id="cars"></ul>
+        <button id="find" class="quiet">Find cars</button>
+      </section>
+      <section>
+        <h2>Laps<span class="whose"></span></h2>
         <p id="no-laps">Lap times show up here.</p>
         <ol id="laps" reversed></ol>
       </section>
       <section>
-        <h2>Tiles read</h2>
+        <h2>Tiles read<span class="whose"></span></h2>
         <p id="no-tiles">The newest tile shows up here first.</p>
         <ul id="tiles"></ul>
       </section>
       <section>
-        <h2>Log</h2>
+        <h2>Log<span class="whose"></span></h2>
         <ul id="events"></ul>
         <p id="log-file"></p>
       </section>
     </aside>
 
     <section id="sections" hidden>
-      <h2>Learned track</h2>
+      <h2>Learned track<span class="whose"></span></h2>
       <p>Order and length of the sections are measured. The shape of the drawing is not: the car can't report it.</p>
       <div class="scroll">
         <table>

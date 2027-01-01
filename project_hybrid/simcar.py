@@ -44,19 +44,25 @@ class SimCar:
         track: tuple[Piece, ...] = DEMO_TRACK,
         command_timeout: float | None = None,
         notify_interval: float = 0.05,
+        top_speed: float = TOP_SPEED,
+        start: float = 0.0,
     ):
         """
         command_timeout: seconds without a command until the car stops by itself.
             None = it never does. Unknown on the real car, so the worst case is the default.
         notify_interval: seconds between two notifications (invented).
+        top_speed: m/s at throttle 127.
+        start: where the car stands at first, in m from the beginning of start/finish.
         """
         self.track = track
         self.track_length = sum(piece.length for piece in track)
         self.command_timeout = command_timeout
         self.notify_interval = notify_interval
+        self.top_speed = top_speed
 
         self.speed = 0.0  # m/s, negative = backwards
-        self.distance = 0.0  # m driven since the start of the start/finish piece
+        self.start = start
+        self.distance = start  # m from the beginning of the start/finish piece in the first lap
         self.off_track = False
         self.battery_raw = 155
         self.rejected_frames = 0
@@ -111,8 +117,8 @@ class SimCar:
         return notifications
 
     def put_back(self) -> None:
-        """Put the car back on the start/finish piece, as you would by hand."""
-        self.distance = 0.0
+        """Put the car back where it stood at first, as you would by hand."""
+        self.distance = self.start
         self.speed = 0.0
         self.off_track = False
 
@@ -123,7 +129,7 @@ class SimCar:
         if self.off_track:
             return
 
-        target = self._throttle / protocol.MAX_THROTTLE * TOP_SPEED
+        target = self._throttle / protocol.MAX_THROTTLE * self.top_speed
         self.speed += (target - self.speed) * TIME_STEP / RESPONSE_TIME
         self.distance += self.speed * TIME_STEP
         if abs(self.speed) > self.piece.max_speed:

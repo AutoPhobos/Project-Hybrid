@@ -37,7 +37,7 @@ def test_learns_the_track(tmp_path):
     assert 2.9 < sim.car.distance / sim.car.track_length < 3.1  # one to find the line, two to compare
     assert sim.top_throttle == 24  # normal training
 
-    (path,) = tmp_path.glob("track_*.json")
+    (path,) = tmp_path.glob("car/track_*.json")
     sections = json.loads(path.read_text("utf-8"))["sections"]
     assert [section["tile"] for section in sections] == [1, 2, 3, 2, 5]
     # Identical pieces in a row, counted by timing. The hairpin is one longer piece.
@@ -62,7 +62,7 @@ def test_known_track_needs_no_slow_lap(tmp_path):
     assert again.controller.driver.racer.section.tile == again.car.piece.tile
     again.run(20)
     assert again.controller.driver.mode == "racing"
-    assert len(list(tmp_path.glob("*"))) == 1
+    assert len(list(tmp_path.glob("car/*"))) == 1
 
 
 def test_locator_needs_an_unambiguous_place():
@@ -115,7 +115,7 @@ def test_track_changed_button_learns_first(tmp_path):
 
 def test_damaged_track_file_is_learned_again(tmp_path):
     learned(tmp_path)
-    for file in tmp_path.glob("*.json"):
+    for file in tmp_path.glob("car/*.json"):
         file.write_text("{broken", encoding="utf-8")
     again = learned(tmp_path)
     assert "Track learned: two laps match. Race mode starts" in again.controller.events
