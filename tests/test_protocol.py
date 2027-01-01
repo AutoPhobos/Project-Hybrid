@@ -65,10 +65,19 @@ def test_parse_real_notification():
     assert telemetry.raw == data
 
 
-def test_parse_no_tile():
+@pytest.mark.parametrize("code", [0xFF, 0x00])
+def test_parse_no_tile(code):
     data = bytearray(20)
-    data[12] = 0xFF
+    data[12] = code
     assert parse_notification(data).tile is None
+
+
+def test_parse_motion():
+    data = bytearray(19)
+    data[1], data[3], data[16] = 20, 0xF5, 58
+    telemetry = parse_notification(data)
+    assert (telemetry.speed, telemetry.braking, telemetry.sideways) == (58, 20, -11)
+    assert parse_notification(data[:14]).speed is None
 
 
 def test_parse_rejects_short_notification():

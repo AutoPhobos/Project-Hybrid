@@ -4,9 +4,10 @@ It speaks the real protocol: it takes command frames and returns notifications.
 It has no clock of its own. The caller moves time forward with step(), so tests
 are fast and always give the same result.
 
-IMPORTANT: speeds, lengths and timings are invented, and so is the way tiles are
-reported. Where the real car's behaviour is unknown, the simulation takes the
-worst case. Passing a test here says nothing about the real car.
+Top speed, piece length, acceleration and the reported values come from the log of one
+real car. How fast a curve can be driven is invented. Where the real car's behaviour is
+unknown, the simulation takes the worst case. Passing a test here says nothing about the
+real car.
 """
 
 import math
@@ -14,8 +15,14 @@ from dataclasses import dataclass
 
 from project_hybrid import protocol
 
-TOP_SPEED = 1.8  # m/s at throttle 127 (HybridX's estimate; not measured by us)
-RESPONSE_TIME = 0.25  # s; how slowly the car follows the throttle (invented)
+TOP_SPEED = 1.27  # m/s at throttle 127: the real car reports about its throttle as its speed
+SPEED_UNIT = 0.01  # m/s; what the car reports
+WHEEL_TIME = 0.04  # s; the wheels follow the throttle almost at once ...
+# ... but the car itself can't be faster than the grip of the tyres allows:
+ACCELERATION = 1.4  # m/s2
+BRAKING = 2.2  # m/s2
+# With wheels so much faster than the car (m/s), it slides off. The real car did at 0.65 and more.
+MAX_SPIN = 0.55
 # Steering while the lane keeping pulls the car back to the middle (all invented): the steering
 # value that would push the car to the edge of its lane, for each assist level.
 STEER_TO_THE_EDGE = {0x22: 75, 0x42: 40, 0x52: 25, 0x62: 5}
@@ -34,8 +41,8 @@ class Piece:
 
 START = Piece(0x01, 0.35)
 STRAIGHT = Piece(0x02, 0.35)
-LEFT = Piece(0x03, 0.35, max_speed=0.8)
-HAIRPIN_LEFT = Piece(0x05, 0.50, max_speed=0.5)
+LEFT = Piece(0x03, 0.35, max_speed=0.56)
+HAIRPIN_LEFT = Piece(0x05, 0.50, max_speed=0.35)
 
 # A closed loop. Identical pieces in a row are there on purpose: this car reports
 # them as one long tile, which is what the real car may do too.
@@ -65,6 +72,7 @@ class SimCar:
         self.top_speed = top_speed
 
         self.speed = 0.0  # m/s, negative = backwards
+        self.wheel_speed = 0.0  # m/s; different when the wheels spin or slide
         self.start = start
         self.distance = start  # m from the beginning of the start/finish piece in the first lap
         self.place = 0.0  # across the lane: -1 is the left edge, 1 the right edge
@@ -126,7 +134,7 @@ class SimCar:
     def put_back(self) -> None:
         """Put the car back where it stood at first, as you would by hand."""
         self.distance = self.start
-        self.speed = 0.0
+        self.speed = self.wheel_speed = 0.0
         self.place = 0.0
         self.off_track = False
 
@@ -134,11 +142,17 @@ class SimCar:
         self._since_command += TIME_STEP
         if self.command_timeout is not None and self._since_command > self.command_timeout:
             self._throttle = 0
-        if self.off_track:
-            return
-
         target = self._throttle / protocol.MAX_THROTTLE * self.top_speed
-        self.speed += (target - self.speed) * TIME_STEP / RESPONSE_TIME
+        self.wheel_speed += (target - self.wheel_speed) * TIME_STEP / WHEEL_TIME
+        if self.off_track:
+            return  # but the wheels keep turning
+
+        spin = self.wheel_speed - self.speed
+        slower = spin * self.speed < 0
+        grip = (BRAKING if slower else ACCELERATION) * TIME_STEP
+        self.speed += max(-grip, min(grip, spin))
+        # From a standstill, the real car was only tried with a small throttle.
+        slides = spin > MAX_SPIN and self.speed > 0.15
         self.distance += self.speed * TIME_STEP
         # The place across the lane does NOT change how fast a curve can be driven here. So the
         # simulation can show that a line gets steered, but not that it is faster.
@@ -146,7 +160,7 @@ class SimCar:
         wanted = steer / STEER_TO_THE_EDGE.get(self._assist, 5)
         if self.speed > 0.05:
             self.place += (wanted - self.place) * TIME_STEP / SIDEWAYS_TIME
-        if abs(self.speed) > self.piece.max_speed or abs(self.place) > 1:
+        if abs(self.speed) > self.piece.max_speed or abs(self.place) > 1 or slides:
             self.off_track = True
             self.speed = 0.0
 
@@ -155,11 +169,12 @@ class SimCar:
         # Start from a notification captured from a real car (see HybridX test.mjs)
         # and change only the bytes we understand.
         data = bytearray.fromhex("af 01 00 00 00 00 00 00 00 00 00 a0 ff 00 df 00 00 00 47")
-        data[2] = self._steer_byte  # the real car echoes the steering byte here
+        data[2] = 0x9C  # gravity: -1 g
         data[9] = self._counter
         data[10] = self.battery_raw
-        if self._track_mode and not self.off_track:
-            data[12] = self.piece.tile
+        data[16] = min(255, round(abs(self.wheel_speed) / SPEED_UNIT))
+        if self._track_mode:
+            data[12] = protocol.OFF_TRACK_TILE if self.off_track else self.piece.tile
         return bytes(data)
 
 

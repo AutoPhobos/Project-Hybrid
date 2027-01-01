@@ -80,26 +80,38 @@ def same_layout(a: Lap, b: Lap, max_difference: float = MAX_DIFFERENCE) -> bool:
 
 
 class Locator:
-    """Finds out where on a known track the car is, from the order of the tiles.
+    """Finds out where on a known track the car is, from the order and length of the sections.
 
     So the car does not need a slow lap after every start.
     """
 
-    def __init__(self, tiles: tuple[int, ...]):
-        self._tiles = tiles
+    def __init__(self, sections: "list[Section]", entered: bool = False):
+        """entered: the first tile comes from driving onto it, not from standing somewhere on it."""
+        self._sections = sections
+        self._complete = entered  # the car drives through the current section from its beginning
         self._candidates: list[int] | None = None  # sections the car could be in
 
-    def on_tile(self, tile: int) -> int | None:
-        """Call when the tile changes. Returns the section as soon as only one is possible."""
-        count = len(self._tiles)
+    def on_tile(self, tile: int, distance: float | None = None) -> int | None:
+        """Call when the tile changes. Returns the section as soon as only one is possible.
+
+        distance: how far the car has driven on the tile before.
+        """
+        count = len(self._sections)
         if self._candidates is None:
-            # The first tile. The car stands somewhere in that section, so this is not
-            # enough yet: we need to know when it entered one.
-            self._candidates = [i for i in range(count) if self._tiles[i] == tile]
+            # The first tile. This is not enough yet: we need to know when it entered a section.
+            self._candidates = [i for i in range(count) if self._sections[i].tile == tile]
             return None
+        if distance is not None:
+            self._candidates = [i for i in self._candidates if self._fits(self._sections[i], distance)]
+        self._complete = True
         following = [(i + 1) % count for i in self._candidates]
-        self._candidates = [i for i in following if self._tiles[i] == tile]
+        self._candidates = [i for i in following if self._sections[i].tile == tile]
         return self._candidates[0] if len(self._candidates) == 1 else None
+
+    def _fits(self, section: "Section", distance: float) -> bool:
+        if distance > section.length * (1 + LOCATE_TOLERANCE):
+            return False
+        return not self._complete or distance > section.length * (1 - LOCATE_TOLERANCE)
 
     @property
     def failed(self) -> bool:
@@ -107,8 +119,10 @@ class Locator:
         return self._candidates == []
 
 
-FIRST_BRAKE_MARGIN = 2.0  # careful, until the car has shown that it can brake later
-LOWEST_BRAKE_MARGIN = 1.5
+LOCATE_TOLERANCE = 0.35
+FIRST_BRAKE_MARGIN = 1.3  # careful, until the car has shown that it can brake later
+LOWEST_BRAKE_MARGIN = 1.0
+VERSION = 3
 
 
 @dataclass
@@ -117,13 +131,13 @@ class Section:
     duration: float  # seconds at learn_throttle
     pieces: int  # ESTIMATE of how many identical pieces this is, from the timing
     speed: int  # throttle for this section in race mode
-    length: float  # throttle x seconds, measured on the last pass, see racer.py
+    length: float  # speed x seconds, measured on the last pass, see racer.py
     seconds: float  # how long the last pass took
     limit: int | None = None  # the car left the track here: never faster than this again
     clean: int | None = None  # the highest speed that it was passed with cleanly
     passes: int = 0  # clean passes at the current limit
     too_fast: int | None = None  # the throttle with which the car left the track here
-    # Braking for the next section starts this many times earlier than calculated.
+    # The car brakes this many times more gently, and so earlier, than braking in settings.toml.
     brake_margin: float = FIRST_BRAKE_MARGIN
     brake_minimum: float = LOWEST_BRAKE_MARGIN  # lower than this was too late
 
@@ -139,7 +153,7 @@ class TrackMap:
     learn_throttle: int
     file_name: str
     best_lap: float | None = None  # seconds
-    version: int = 2  # 1: limits of straights can't be trusted, see Driver._race
+    version: int = VERSION
     line: str = "centre"  # the speeds and limits in the sections were found with this line
     other_lines: dict[str, dict] = field(default_factory=dict)  # the same for the other lines
 
@@ -244,20 +258,15 @@ class TrackStore:
         for changed, path in dated:
             try:
                 data = json.loads(path.read_text(encoding="utf-8"))
-                version = data.get("version", 1)
-                if version < 2:
-                    for section in data["sections"]:
-                        section["seconds"] = section.pop("measured_duration")
-                        measured = section["seconds"] * section.pop("measured_throttle")
-                        # The lower one is safer: the car brakes too early instead of too late.
-                        section["length"] = min(measured, section["duration"] * data["learn_throttle"])
+                if data.get("version", 1) < VERSION:
+                    _upgrade(data)
                 sections = [Section(**section) for section in data["sections"]]
                 track = TrackMap(
                     sections,
                     data["learn_throttle"],
                     path.name,
                     data["best_lap"],
-                    version,
+                    VERSION,
                     data.get("line", "centre"),
                     data.get("other_lines", {}),
                 )
@@ -269,8 +278,26 @@ class TrackStore:
         for section in track.sections:
             speed = (section.clean or section.speed) - OTHER_CAR_MARGIN
             section.speed = max(speed, self._slowest)
-            section.limit = section.clean = section.too_fast = None
+            # The limits stay as a first guess. Without too_fast, they rise slowly if all goes well.
+            section.clean = section.too_fast = None
             section.passes = 0
         track.best_lap = None
         track.other_lines = {}
         return track
+
+
+def _upgrade(data: dict) -> None:
+    """Make a file from an older version usable.
+
+    Its limits can't be trusted: the car left the track because the throttle jumped and the
+    wheels spun, but the curves got the blame. The lengths were estimated without the
+    measured speed.
+    """
+    for section in data["sections"]:
+        for name in ("measured_duration", "measured_throttle", "exits", "brake_margin", "brake_minimum"):
+            section.pop(name, None)
+        section["length"] = round(section["duration"] * data["learn_throttle"], 2)
+        section.setdefault("seconds", section["duration"])
+        section["limit"] = section["clean"] = section["too_fast"] = None
+        section["passes"] = 0
+    data["other_lines"] = {}

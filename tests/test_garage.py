@@ -130,7 +130,7 @@ def test_one_car_off_the_track_stops_all(tmp_path):
     first.sim_car.off_track = True
     race.run(3.5)
     assert not race.garage.driving
-    assert "no track tile" in first.controller.stop_reason
+    assert "reads no track" in first.controller.stop_reason
     assert second.controller.stop_reason == "Simulated car 1 stopped, so all cars stop"
 
 
@@ -142,7 +142,7 @@ def test_stop_button_reason_is_the_same_for_all(tmp_path):
     assert [session.controller.stop_reason for session in race.sessions] == ["stop button"] * 2
 
 
-def test_second_car_uses_the_layout_but_not_the_limits_of_the_first(tmp_path):
+def test_second_car_starts_carefully_with_the_map_of_the_first(tmp_path):
     first = Race(tmp_path, ["sim1"])
     first.start()
     first.run(120)
@@ -156,7 +156,7 @@ def test_second_car_uses_the_layout_but_not_the_limits_of_the_first(tmp_path):
     driver = second.sessions[0].controller.driver
     assert driver.mode == "racing"  # without learning laps
     for mine, other in zip(driver.track.sections, track.sections):
-        assert mine.limit is None
+        assert mine.too_fast is None
         assert mine.speed == max(other.clean - 5, 20)
 
 

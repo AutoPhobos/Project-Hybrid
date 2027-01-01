@@ -20,7 +20,7 @@ from project_hybrid.simcar import SimCar
 from project_hybrid.tiles import TileType
 
 # Simulated cars: top speed in m/s, and where on the track they start (share of the lap).
-SIMULATED_CARS = ((1.8, 0.0), (1.65, 0.35), (1.95, 0.7))
+SIMULATED_CARS = ((1.27, 0.0), (1.17, 0.35), (1.37, 0.7))
 
 
 class Garage:

@@ -24,7 +24,8 @@ class Settings:
     learn_throttle: int = 20
     learn_throttle_max: int = 30
     race_straight_extra: int = 6
-    response_seconds: float = 0.25  # how slowly the car follows the throttle, a guess
+    acceleration: int = 100
+    braking: int = 120
     straight_step: int = 2
     curve_step: int = 1
     step_back: int = 3
@@ -46,7 +47,8 @@ class Settings:
 def load_settings(path: Path = DEFAULT_PATH) -> Settings:
     with open(path, "rb") as file:
         values = tomllib.load(file)
-    values.pop("brake_share", None)  # from older versions, the car learns its braking points now
+    for old in ("brake_share", "response_seconds"):  # from older versions, not needed any more
+        values.pop(old, None)
     unknown = values.keys() - {field.name for field in fields(Settings)}
     if unknown:
         raise ValueError(f"{path}: unknown setting {', '.join(sorted(unknown))}")

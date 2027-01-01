@@ -13,15 +13,19 @@ import math
 
 from project_hybrid.settings import Settings
 from project_hybrid.tiles import TileType, is_straight
-from project_hybrid.trackmap import FIRST_BRAKE_MARGIN, Section, TrackMap
+from project_hybrid.trackmap import Section, TrackMap
 
 # One step is at least straight_step or curve_step, but also grows with the speed:
 # this share of the throttle per step_factor.
 STEP_SHARE = 0.04
+# Our car took all its curves cleanly at 60. Above this speed the steps in curves are only half
+# as big, because every step could be the one too much.
+CAREFUL_FROM = 50
 
-BRAKE_LATER = 0.85  # braking distance after every clean pass
-BRAKE_EARLIER = 1.5  # braking distance after leaving the track
-MAX_BRAKE_MARGIN = 6.0
+BRAKE_LATER = 0.9  # braking distance after every clean pass
+BRAKE_EARLIER = 1.4  # braking distance after leaving the track
+MAX_BRAKE_MARGIN = 4.0
+ENOUGH_BRAKE_MARGIN = 2.5  # braking this gently can't be the reason any more
 
 # Where in a section the car left the track
 NEAR_START = 0.4
@@ -83,14 +87,15 @@ class Optimiser:
     def _too_fast_into(self, section: Section, before: Section) -> list[str]:
         """Was the section itself too fast, or did the car brake too late for it?"""
         worked_before = section.clean is not None and section.clean >= section.speed
-        if worked_before and before.brake_margin < FIRST_BRAKE_MARGIN:
+        if worked_before and before.brake_margin < ENOUGH_BRAKE_MARGIN:
             return [self._brake_earlier(before)]
         return self._lower(section)
 
     def _raise(self, section: Section) -> bool:
         straight = is_straight(section.tile, self._tiles)
         step = self._settings.straight_step if straight else self._settings.curve_step
-        step = max(step, round(section.speed * STEP_SHARE * step))
+        careful = not straight and section.speed >= CAREFUL_FROM
+        step = max(step, round(section.speed * STEP_SHARE * step / (2 if careful else 1)))
         maximum = self._settings.throttle_cap
         if section.limit is not None:
             step_back = self._settings.step_back

@@ -19,7 +19,7 @@ from project_hybrid.tiles import load_tiles
 from project_hybrid.trackmap import Lap, TrackMap
 from tests.simulation import Simulation
 
-RIGHT = Piece(0x04, 0.35, max_speed=0.8)
+RIGHT = Piece(0x04, 0.35, max_speed=0.56)
 
 
 def plan(name, *tiles):

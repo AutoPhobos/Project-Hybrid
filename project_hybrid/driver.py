@@ -28,6 +28,7 @@ MAX_LEARNING_LAPS = 10
 MAX_MISREAD = 2  # so many tiles per lap may not fit the map ...
 MAX_MISREAD_SHARE = 0.25  # ... or this share of the sections
 MAX_LOCATE_FAILURES = 3
+FIRST_RACE_SHARE = 0.2  # the first race lap is this much faster than learning, per curve_step
 MAX_RACE_DIFFERENCE = 0.4  # like MAX_DIFFERENCE in trackmap.py, but less exact in a race
 MAX_WRONG_LAPS = 2  # race laps in a row that do not fit the map, before learning again
 
@@ -75,17 +76,26 @@ class Driver:
         self._may_learn = may_learn
         self._line = line
         self._known_track = known_track
-        self._locator = Locator(known_track.as_lap().tiles) if known_track else None
+        self._locator = Locator(known_track.sections) if known_track else None
         self._confirmed = True  # False: no complete lap has shown yet that the known track is right
         self._started = now
         self._recorder = LapRecorder()
         self._tile: int | None = None
+        self._distance = 0.0  # driven on this tile
+        self._last_speed_time = now
         self._learn_throttle: int | None = None  # fixed once the car moves
         self._laps: list[Lap] = []
         self._wrong_laps = 0
         self._last_misread: set[tuple[int, int]] = set()  # in the lap before
         self._locate_failures = 0
         self._cap_hint_given = False
+
+    def on_speed(self, speed: float, now: float) -> None:
+        """Call for every notification, before on_tile()."""
+        self._distance += speed * (now - self._last_speed_time)
+        self._last_speed_time = now
+        if self.racer:
+            self.racer.moved(speed, now)
 
     def on_tile(self, tile: int | None, now: float) -> None:
         """Call for every notification."""
@@ -109,6 +119,7 @@ class Driver:
                 self._learn_again("This is another track, learning it")
         elif self._locator:
             self._locate(tile, now)
+        self._distance = 0.0
 
         lap = self._recorder.on_tile(tile, now)
         if self.mode == "looking for start/finish" and self._recorder.lap_started:
@@ -127,7 +138,7 @@ class Driver:
 
     def throttle(self, now: float) -> int:
         if self.racer:
-            return self.racer.throttle()
+            return self.racer.throttle(now)
         if self._learn_throttle is not None:
             return self._learn_throttle
         return self._rising_throttle(now)
@@ -160,6 +171,8 @@ class Driver:
 
     def problem(self, now: float) -> Problem | None:
         """Why the car must stop, as far as the map can tell."""
+        if self.racer and self.racer.missing(now):
+            return Problem("the car reads no track any more, it is probably off", True)
         if self.racer and self.racer.overdue(now):
             return Problem("a section takes much too long, is the car off the track?", True)
         return None
@@ -200,12 +213,14 @@ class Driver:
             self.finished = f"no two of {MAX_LEARNING_LAPS} laps matched, please check the log"
 
     def _set_first_speeds(self, track: TrackMap) -> None:
+        # Faster training modes begin faster. Our car took its curves cleanly at much more.
+        first = track.learn_throttle * (1 + FIRST_RACE_SHARE * self.settings.curve_step)
         for section in track.sections:
             extra = self.settings.race_straight_extra if is_straight(section.tile, self._tiles) else 0
-            section.speed = min(track.learn_throttle + extra, self.settings.throttle_cap)
+            section.speed = min(round(first) + extra, self.settings.throttle_cap)
 
     def _locate(self, tile: int, now: float) -> None:
-        index = self._locator.on_tile(tile)
+        index = self._locator.on_tile(tile, self._distance)
         if index is not None:
             self._locator = None
             self._race(self._known_track, now, f"Known track, the car is in section {index + 1}", index)
@@ -216,19 +231,13 @@ class Driver:
             if self._locate_failures >= MAX_LOCATE_FAILURES:
                 self._learn_again("This is another track, learning it")
             else:
-                self._locator = Locator(self._known_track.as_lap().tiles)
+                self._locator = Locator(self._known_track.sections, entered=True)
                 self._locator.on_tile(tile)
 
     def _race(self, track: TrackMap, now: float, text: str, index: int = 0) -> None:
         self._event(f"{text}. Race mode starts")
         self.mode = "racing"
         self.track = track
-        if track.version < 2:
-            # Older versions blamed straights for the curve behind them.
-            for section in track.sections:
-                if is_straight(section.tile, self._tiles):
-                    section.limit = section.clean = None
-            track.version = 2
         track.use_line(self._line.key)
         self._plan = LinePlan(track.sections, self._tiles, self._line)
         self.racer = Racer(track, self.settings, now, index)

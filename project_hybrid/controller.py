@@ -190,6 +190,9 @@ class Controller:
             return
         try:
             self._watchdog.on_telemetry(telemetry.tile, now)
+            # The car reaches the wanted speed almost at once, so the throttle can replace it.
+            speed = self.throttle if telemetry.speed is None else telemetry.speed
+            self.driver.on_speed(speed, now)
             self.driver.on_tile(telemetry.tile, now)
             if self.driver.finished:
                 self.stop(self.driver.finished)

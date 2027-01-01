@@ -39,7 +39,8 @@ FRAME_LENGTH = 20
 FRAME_HEADER = 0xAF
 THROTTLE_NEUTRAL = 0xDF
 
-NO_TILE = 0xFF
+NO_TILE = 0xFF  # nothing read yet
+OFF_TRACK_TILE = 0x00  # the car reads no track any more; seen whenever our car had left it
 
 # Raw battery values for empty and full. An estimate from HybridX, not measured by us.
 BATTERY_EMPTY = 138
@@ -117,6 +118,10 @@ class Telemetry:
     battery_raw: int  # unknown scale
     tile: int | None  # track tile code, None = no tile
     raw: bytes
+    # Found in the log of our own car. All three are None if the notification is too short.
+    speed: int | None = None  # of the wheels, in the same unit as the throttle: about 0.01 m/s
+    braking: int | None = None  # in 0.01 g, negative when it accelerates
+    sideways: int | None = None  # in 0.01 g, negative in right curves, positive in left curves
 
 
 def parse_notification(data: bytes) -> Telemetry:
@@ -127,9 +132,17 @@ def parse_notification(data: bytes) -> Telemetry:
     """
     if len(data) < 13:
         raise ValueError(f"notification too short: {len(data)} bytes ({data.hex(' ')})")
+    complete = len(data) >= 18
     return Telemetry(
         counter=data[9],
         battery_raw=data[10],
-        tile=None if data[12] == NO_TILE else data[12],
+        tile=None if data[12] in (NO_TILE, OFF_TRACK_TILE) else data[12],
         raw=bytes(data),
+        speed=data[16] if complete else None,
+        braking=_signed(data[1]) if complete else None,
+        sideways=_signed(data[3]) if complete else None,
     )
+
+
+def _signed(byte: int) -> int:
+    return (byte + 128) % 256 - 128

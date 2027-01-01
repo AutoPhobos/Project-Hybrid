@@ -5,8 +5,8 @@ import pytest
 
 from project_hybrid.settings import Training
 from project_hybrid.simcar import DEMO_TRACK, LEFT, START, STRAIGHT, Piece, SimCar
-from project_hybrid.trackmap import Lap, LapRecorder, Locator, same_layout
-from tests.simulation import Simulation
+from project_hybrid.trackmap import Lap, LapRecorder, Locator, TrackMap, same_layout
+from tests.simulation import Simulation, without_limits
 
 
 def test_lap_recorder_starts_at_the_line():
@@ -58,24 +58,41 @@ def test_known_track_needs_no_slow_lap(tmp_path):
     again.controller.start()
     start = again.now
     again.run_until_learned()
-    assert again.now - start < 8  # a slow lap takes 11 s
+    assert again.now - start < 8  # a slow lap takes 14 s
     assert again.controller.driver.racer.section.tile == again.car.piece.tile
     again.run(20)
     assert again.controller.driver.mode == "racing"
     assert len(list(tmp_path.glob("car/*"))) == 1
 
 
+def sections(*tiles, lengths=None):
+    lap = Lap(tiles, lengths or (1.0,) * len(tiles))
+    return TrackMap.from_laps(lap, lap, learn_throttle=20).sections
+
+
 def test_locator_needs_an_unambiguous_place():
-    locator = Locator((1, 2, 3, 2, 4))
+    locator = Locator(sections(1, 2, 3, 2, 4))
     assert [locator.on_tile(tile) for tile in (2, 3)] == [None, 2]
-    locator = Locator((1, 2, 3, 2, 3))
+    locator = Locator(sections(1, 2, 3, 2, 3))
     assert [locator.on_tile(tile) for tile in (3, 2)] == [None, 3]
-    locator = Locator((1, 2, 3, 2, 3))
+    locator = Locator(sections(1, 2, 3, 2, 3))
     assert [locator.on_tile(tile) for tile in (2, 3, 1)] == [None, None, 0]
 
 
+def test_locator_also_uses_the_lengths():
+    """Our own track has the same curves several times, but not equally long."""
+    track = sections(1, 4, 3, 2, 4, 3, 2, 4, lengths=(1, 1, 1, 1, 4, 1, 2, 3))  # 1 is 20 units
+    locator = Locator(track)
+    assert locator.on_tile(3) is None
+    assert locator.on_tile(2, distance=9) is None  # started somewhere on the curve
+    assert locator.on_tile(4, distance=41) == 7  # the long straight
+    locator = Locator(track)
+    locator.on_tile(4)
+    assert locator.on_tile(3, distance=50) == 5  # only one right curve is that long
+
+
 def test_locator_notices_another_track():
-    locator = Locator((1, 2, 3))
+    locator = Locator(sections(1, 2, 3))
     assert locator.on_tile(2) is None
     assert not locator.failed
     assert locator.on_tile(4) is None
@@ -91,13 +108,13 @@ def test_locator_notices_another_track():
 )
 def test_changed_track_is_noticed_and_learned(tmp_path, track):
     learned(tmp_path)
-    changed = Simulation(tmp_path, SimCar(track=track))
+    changed = Simulation(tmp_path, SimCar(track=without_limits(track)))
     changed.controller.start()
     learned_text = "Track learned: two laps match. Race mode starts"
-    assert changed.run(120, until=lambda: learned_text in changed.controller.events)
+    assert changed.run(200, until=lambda: learned_text in changed.controller.events)
     # Its map has the times of slow laps only.
     lap = changed.controller.driver.track.as_lap().time
-    assert lap == pytest.approx(changed.car.track_length / (24 / 127 * 1.8), rel=0.05)
+    assert lap == pytest.approx(changed.car.track_length / 0.24, rel=0.05)
 
 
 def test_track_changed_button_learns_first(tmp_path):
@@ -122,7 +139,7 @@ def test_damaged_track_file_is_learned_again(tmp_path):
 
 
 def test_leaving_the_track_while_learning_makes_the_next_try_slower(tmp_path):
-    narrow = Piece(0x0B, 0.35, max_speed=0.36)  # throttle 25 or less
+    narrow = Piece(0x0B, 0.35, max_speed=0.255)  # throttle 25 or less
     sim = Simulation(tmp_path, SimCar(track=(START, STRAIGHT, narrow, STRAIGHT)))
     sim.controller.training = Training(learn_extra=8)
     tries = []
@@ -185,7 +202,7 @@ def test_gaps_between_tiles_do_not_matter(tmp_path):
 
 def test_gives_up_when_laps_never_match(tmp_path):
     sim = Simulation(tmp_path)
-    good, lap_tiles = sim.car._notification, [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13]
+    good, lap_tiles = sim.car._notification, [14, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13]
 
     def random_tiles():
         data = bytearray(good())
