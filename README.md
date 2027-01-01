@@ -4,24 +4,41 @@ A Windows app in Python that drives a Carrera HYBRID car by itself over Bluetoot
 
 > Hobby project, not connected to Carrera or Stadlbauer Marketing + Vertrieb GmbH. "Carrera" and "HYBRID" are their trademarks.
 
+![The dashboard with the simulated car](docs/dashboard.png)
+
+*The dashboard, driving the simulated car.*
+
 ## Status
 
-Nothing here has been tested on a real car yet.
+**Everything works in the simulation. Nothing has been tested on a real car yet.**
 
-| Phase | What | State |
-|---|---|---|
-| 1 | Protocol, simulated car, tests | built, simulation only |
-| 2 | Listen mode: log packets and tiles, stop button | built, simulation only |
-| 3 | Learn mode: record the track map | built, simulation only |
-| 4 | Race mode: fast on straights, slow before curves | built, simulation only |
-| 5 | Optimiser: faster every clean lap, remembers limits | built, simulation only |
-| 6 | Dashboard and one-button start | built, simulation only |
+- One button: connect, learn the track with slow laps, race, get faster every clean lap
+- Slows down before curves, and remembers where the car left the track
+- Stop button, spacebar and automatic stops when something goes wrong
+- Live dashboard with track, lap times, battery and log
+- Simulated car, so you can try it all without hardware
+
+## Download
+
+You need Windows 10 or 11, Bluetooth, and [Git](https://git-scm.com/download/win). In PowerShell:
+
+```powershell
+git clone https://github.com/AutoPhobos/Project-Hybrid.git
+```
+
+Without Git: on the GitHub page, choose Code, then Download ZIP, and unpack it.
 
 ## Start
 
-Double-click `start.bat`. The first time, it sets everything up and offers to install Python if it is missing. Then the dashboard opens in your browser.
+Open the `Project-Hybrid` folder and double-click `start.bat`. The first time, it sets everything up and offers to install Python if it is missing. Then the dashboard opens in your browser.
 
-Try **Simulation** first: choose it at the top and press **Start**. It learns the track, races, and soon leaves the track on purpose, because that is how it finds the limit. Press Start again to continue.
+Try **Simulation** first: choose it at the top and press **Start**. The car learns the track, then gets faster until it leaves the track. That is normal: it is how the app finds the limit. Press Start again to continue.
+
+To update later, run this in the project folder:
+
+```powershell
+git pull
+```
 
 ## The first drive with the real car
 
@@ -40,11 +57,31 @@ What happens after Start:
 
 Press Stop before you lift the car off. Otherwise the app thinks it left the track. "Reset speeds and limits" below the track undoes that.
 
-The car also stops when you close the dashboard, reload the page, press Ctrl+C or close the black window.
+The car also stops when you close the dashboard, reload the page or press Ctrl+C. Closing the black window should stop it too, but that is not tested yet.
+
+It stops by itself when the car sends no data for 1 second, reads no track tile for 3 seconds, or stays in one section much too long.
 
 ## Settings
 
 `config/settings.toml` holds the throttle cap, the learning speed, the timeouts and the step sizes. If the car is too fast or too slow in the first laps, change `learn_throttle`.
+
+## If something does not work
+
+| Problem | What to do |
+|---|---|
+| "No car found" | Switch the car on, close the Carrera app on your phone, switch Bluetooth on in Windows |
+| The car does not move | Raise `learn_throttle` and `learn_throttle_max` in `config/settings.toml` |
+| It is too fast in the first laps | Lower `learn_throttle` |
+| It slows down too late before curves | Raise `brake_share` |
+| It never finishes learning | Look at the log: a tile may be read differently in every lap |
+| "Port 8000 is in use" | The app is already running. Close the other black window |
+| Python is missing and can't be installed | Install [Python 3.13](https://www.python.org/downloads/windows/), then start `start.bat` again |
+
+Every drive is saved in `logs/`. This prints a summary of the newest one:
+
+```powershell
+.venv\Scripts\python -m project_hybrid.log_report
+```
 
 ## Check the tile codes
 
@@ -91,6 +128,7 @@ config/settings.toml         throttle cap, safety timeouts
 config/tiles.toml            track tile codes, edit them as you confirm them
 tests/                       pytest tests
 tools/                       script that makes the reference frames from protocol.js
+docs/                        the screenshot
 ```
 
 ## What is known about the car
