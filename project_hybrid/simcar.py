@@ -1,0 +1,151 @@
+"""A simulated car on a simulated track, so everything can run without hardware.
+
+It speaks the real protocol: it takes command frames and returns notifications.
+It has no clock of its own. The caller moves time forward with step(), so tests
+are fast and always give the same result.
+
+IMPORTANT: speeds, lengths and timings are invented, and so is the way tiles are
+reported. Where the real car's behaviour is unknown, the simulation takes the
+worst case. Passing a test here says nothing about the real car.
+"""
+
+import math
+from dataclasses import dataclass
+
+from project_hybrid import protocol
+
+TOP_SPEED = 1.8  # m/s at throttle 127 (HybridX's estimate; not measured by us)
+RESPONSE_TIME = 0.25  # s; how slowly the car follows the throttle (invented)
+TIME_STEP = 0.005  # s; the simulation advances in steps of this size
+
+
+@dataclass(frozen=True)
+class Piece:
+    """One piece of track."""
+
+    tile: int
+    length: float  # m
+    max_speed: float = math.inf  # m/s; faster than this and the car leaves the track
+
+
+START = Piece(0x01, 0.35)
+STRAIGHT = Piece(0x02, 0.35)
+LEFT = Piece(0x03, 0.35, max_speed=0.8)
+HAIRPIN_LEFT = Piece(0x05, 0.50, max_speed=0.5)
+
+# A closed loop. Identical pieces in a row are there on purpose: this car reports
+# them as one long tile, which is what the real car may do too.
+DEMO_TRACK = (START, STRAIGHT, STRAIGHT, LEFT, LEFT, STRAIGHT, STRAIGHT, STRAIGHT, HAIRPIN_LEFT)
+
+
+class SimCar:
+    def __init__(
+        self,
+        track: tuple[Piece, ...] = DEMO_TRACK,
+        command_timeout: float | None = None,
+        notify_interval: float = 0.05,
+    ):
+        """
+        command_timeout: seconds without a command until the car stops by itself.
+            None = it never does. Unknown on the real car, so the worst case is the default.
+        notify_interval: seconds between two notifications (invented).
+        """
+        self.track = track
+        self.track_length = sum(piece.length for piece in track)
+        self.command_timeout = command_timeout
+        self.notify_interval = notify_interval
+
+        self.speed = 0.0  # m/s, negative = backwards
+        self.distance = 0.0  # m driven since the start of the start/finish piece
+        self.off_track = False
+        self.battery_raw = 155
+        self.rejected_frames = 0
+
+        self._throttle = 0
+        self._steer_byte = 0
+        self._track_mode = False
+        self._counter = 0
+        self._since_command = 0.0
+        self._since_notify = 0.0
+        self._pending_time = 0.0  # time passed to step() that is shorter than TIME_STEP
+
+    @property
+    def laps(self) -> int:
+        return math.floor(self.distance / self.track_length)
+
+    @property
+    def piece(self) -> Piece:
+        """The piece the car is on."""
+        position = self.distance % self.track_length
+        for piece in self.track:
+            if position < piece.length:
+                return piece
+            position -= piece.length
+        return self.track[-1]  # only reached through floating point rounding
+
+    def receive(self, frame: bytes) -> None:
+        """Take one command frame, as if it had arrived over Bluetooth."""
+        if (
+            len(frame) != protocol.FRAME_LENGTH
+            or frame[0] != protocol.FRAME_HEADER
+            or frame[19] != protocol.crc8(frame[:19])
+        ):
+            self.rejected_frames += 1
+            return
+        self._throttle = _decode_throttle(frame[6])
+        self._steer_byte = frame[7]
+        self._track_mode = bool(frame[14] & protocol.TRACK_MODE)
+        self._since_command = 0.0
+
+    def step(self, seconds: float) -> list[bytes]:
+        """Move time forward. Returns the notifications the car sent meanwhile."""
+        notifications = []
+        self._pending_time += seconds
+        while self._pending_time >= TIME_STEP - 1e-9:
+            self._pending_time -= TIME_STEP
+            self._move()
+            self._since_notify += TIME_STEP
+            if self._since_notify >= self.notify_interval - 1e-9:
+                self._since_notify = 0.0
+                notifications.append(self._notification())
+        return notifications
+
+    def put_back(self) -> None:
+        """Put the car back on the start/finish piece, as you would by hand."""
+        self.distance = 0.0
+        self.speed = 0.0
+        self.off_track = False
+
+    def _move(self) -> None:
+        self._since_command += TIME_STEP
+        if self.command_timeout is not None and self._since_command > self.command_timeout:
+            self._throttle = 0
+        if self.off_track:
+            return
+
+        target = self._throttle / protocol.MAX_THROTTLE * TOP_SPEED
+        self.speed += (target - self.speed) * TIME_STEP / RESPONSE_TIME
+        self.distance += self.speed * TIME_STEP
+        if abs(self.speed) > self.piece.max_speed:
+            self.off_track = True
+            self.speed = 0.0
+
+    def _notification(self) -> bytes:
+        self._counter = (self._counter + 1) & 0xFF
+        # Start from a notification captured from a real car (see HybridX test.mjs)
+        # and change only the bytes we understand.
+        data = bytearray.fromhex("af 01 00 00 00 00 00 00 00 00 00 a0 ff 00 df 00 00 00 47")
+        data[2] = self._steer_byte  # the real car echoes the steering byte here
+        data[9] = self._counter
+        data[10] = self.battery_raw
+        if self._track_mode and not self.off_track:
+            data[12] = self.piece.tile
+        return bytes(data)
+
+
+def _decode_throttle(byte: int) -> int:
+    """Byte 6 back to a throttle value, including the dangerous wrap-around."""
+    throttle = (byte - protocol.THROTTLE_NEUTRAL + 128) % 256 - 128
+    if throttle < protocol.MIN_THROTTLE:
+        return protocol.MAX_THROTTLE  # worst case: too much reverse is full forward
+    return throttle
