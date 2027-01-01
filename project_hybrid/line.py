@@ -71,13 +71,8 @@ class LinePlan:
 
     def __init__(self, sections: list[Section], tiles: dict[int, TileType], choice: LineChoice):
         self._shape = LINES[choice.name]
-        self._steer = choice.steer
         # -1 left curve, 1 right curve, 0 straight or a curve of unknown direction
         self._turns = [tiles[s.tile].turn if s.tile in tiles else 0 for s in sections]
-
-    def steer(self, index: int, progress: float) -> int:
-        """Steering value, negative is left."""
-        return round(self.place(index, progress) * self._steer)
 
     def place(self, index: int, progress: float) -> float:
         """Where the car should be across the lane. progress: 0 to 1 in this section."""
@@ -110,7 +105,7 @@ def _between(points: list[tuple[float, float]], position: float) -> float:
     return points[-1][1]
 
 
-def limit_change(before: int, wanted: int) -> int:
+def limit_change(before: int, wanted: int, most: int = MAX_LINE_STEER) -> int:
     """The next steering value: on the way to the wanted one, but not abruptly."""
-    wanted = max(-MAX_LINE_STEER, min(MAX_LINE_STEER, wanted))
+    wanted = max(-most, min(most, wanted))
     return max(before - MAX_STEER_CHANGE, min(before + MAX_STEER_CHANGE, wanted))

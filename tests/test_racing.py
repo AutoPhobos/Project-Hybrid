@@ -278,3 +278,48 @@ def test_changed_length_is_learned_while_racing(tmp_path):
             break
     assert shorter.controller.driving
     assert shorter.controller.driver.track.sections[3].length < 0.8 * before
+
+
+# ---- The car counts the pieces of track ----
+
+
+def counting(drive, pieces, speed=20):
+    """Drives one piece of 20 after the other. The count goes up at the end of each."""
+    for _ in range(pieces):
+        drive.now += 20 / speed
+        drive.count = getattr(drive, "count", 254) + 1
+        drive.racer.moved(speed, drive.now, drive.count % 256)
+
+
+def test_counting_corrects_the_place_in_a_long_section(drive):
+    drive.racer.moved(20, drive.now, 254)
+    counting(drive, 1)
+    drive.tile(2)
+    drive.racer.section.pieces, drive.racer.section.length = 4, 90.0  # really 80
+    counting(drive, 2)
+    assert drive.racer.progress() == pytest.approx(0.5)
+    assert drive.racer.place() == pytest.approx(1 + 2)
+
+
+def test_wrong_tile_in_the_middle_of_a_section_changes_nothing(drive):
+    drive.racer.moved(20, drive.now, 254)
+    counting(drive, 1)
+    drive.tile(2)
+    drive.racer.section.pieces, drive.racer.section.length = 4, 80.0
+    counting(drive, 2)
+    drive.tile(3)  # the next section has this tile, but there are two more pieces before it
+    assert drive.racer.index == 1
+    drive.tile(2)
+    counting(drive, 2)
+    drive.tile(3)
+    assert drive.racer.index == 2
+
+
+def test_number_of_pieces_is_learned(tmp_path):
+    sim = Simulation(tmp_path, SimCar(track=without_limits(DEMO_TRACK)))
+    sim.controller.start()
+    sim.run_until_learned()
+    sections = sim.controller.driver.track.sections
+    sections[3].pieces = 5  # a wrong estimate
+    sim.run(40)
+    assert [section.pieces for section in sections] == [1, 2, 2, 3, 1]

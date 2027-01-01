@@ -1,0 +1,390 @@
+"""The battle and the steering test, with simulated cars and much faster than real time."""
+
+import asyncio
+import random
+
+import pytest
+
+from project_hybrid import garage as garage_module
+from project_hybrid.battle import Battle
+from project_hybrid.garage import Garage
+from project_hybrid.line import LineChoice
+from project_hybrid.protocol import ASSIST_HIGH, ASSIST_MEDIUM, SEND_INTERVAL_S
+from project_hybrid.settings import Settings
+from project_hybrid.simcar import EDGE, START, STEER_TO_THE_EDGE, STRAIGHT, Piece
+from project_hybrid.steering_test import SideSteering, load_steering, save_steering
+from project_hybrid.tiles import load_tiles
+from project_hybrid.traffic import Position
+
+CAR_LENGTH, CAR_WIDTH = 0.10, 0.045  # m, roughly
+RIGHT = Piece(0x04, 0.36, 0.75, turn=1)
+LEFT = Piece(0x03, 0.36, 0.75, turn=-1)
+OUR_TRACK = (START, RIGHT, LEFT, STRAIGHT, *[RIGHT] * 4, LEFT, STRAIGHT, STRAIGHT, *[RIGHT] * 3)
+TURNS = [piece.turn for piece in OUR_TRACK]
+
+
+class Arena:
+    """Two simulated cars in a garage, without connections or real time."""
+
+    def __init__(self, folder, monkeypatch, track=OUR_TRACK, **settings):
+        self.now = 1000.0
+        monkeypatch.setattr(garage_module, "COUNTDOWN", 0)
+        settings = {"throttle_cap": 100, "battle_laps": 6} | settings
+        self.garage = Garage(Settings(**settings), load_tiles(), folder)
+        self.garage.use_simulation(True)
+        self.cars = [self.garage.sessions[name] for name in ("sim1", "sim2")]
+        self.touched = 0
+        self.biggest_change = 0
+        self.beside = 0  # commands during which the cars were next to each other
+
+        async def nothing():
+            pass
+
+        for session in self.cars:
+            car = session.sim_car
+            car.track, car.track_length = track, sum(piece.length for piece in track)
+            session.controller._clock = lambda: self.now
+            session.connect = session.get_ready = nothing
+
+    def run(self, seconds, cars=None):
+        """Until the time is over or the cars have stopped."""
+        cars = cars or self.cars
+        for session in cars:
+            for data in session.sim_car.step(0.1):
+                session.controller.on_data(data)
+        start = self.now
+        while self.now < start + seconds and self.garage.driving:
+            before = [session.controller.throttle for session in cars]
+            for session in cars:
+                session.sim_car.receive(session.controller.next_command())
+            if self.garage.driving and self.now > start + 1:
+                changes = [abs(s.controller.throttle - old) for s, old in zip(cars, before)]
+                self.biggest_change = max(self.biggest_change, *changes)
+            self.now += SEND_INTERVAL_S
+            for session in cars:
+                for data in session.sim_car.step(SEND_INTERVAL_S):
+                    session.controller.on_data(data)
+            if len(cars) == 2:
+                self._look(*(session.sim_car for session in cars))
+
+    def _look(self, a, b):
+        ahead = (a.distance - b.distance + a.track_length / 2) % a.track_length - a.track_length / 2
+        if abs(ahead) < CAR_LENGTH:
+            self.beside += 1
+            self.touched += abs(a.place - b.place) * EDGE < CAR_WIDTH
+
+    def telemetry(self):
+        for session in self.cars:
+            for data in session.sim_car.step(0.1):
+                session.controller.on_data(data)
+
+    def learn(self, seconds=90):
+        """Each car alone, as the README says. Then both get their steering."""
+        for session in self.cars:
+            self.telemetry()
+            self.garage.selected = {session.car.id}
+            asyncio.run(self.garage._start())
+            self.run(seconds, [session])
+            self.garage.stop("stop button")
+            session.sim_car.put_back()
+            save_steering(session.store.folder, SideSteering(80, ASSIST_HIGH, 3.2))
+        self.garage.selected = {session.car.id for session in self.cars}
+
+    def battle(self, seconds=200):
+        self.telemetry()
+        asyncio.run(self.garage._start_battle())
+        self.run(seconds)
+        return self.garage.battle
+
+
+@pytest.fixture
+def arena(tmp_path, monkeypatch):
+    random.seed(1)
+    arena = Arena(tmp_path, monkeypatch)
+    arena.learn()
+    return arena
+
+
+# ---- A whole battle ----
+
+
+def test_cars_overtake_without_touching(arena):
+    battle = arena.battle()
+    assert battle.winner in (1, 2)
+    assert battle.overtakes >= 3
+    assert arena.beside > 50  # they really were side by side
+    assert arena.touched == 0
+    assert arena.biggest_change <= 10  # no abrupt throttle
+    assert not any(session.sim_car.off_track for session in arena.cars)
+    # Both show who has won, and why they stopped.
+    assert {session.controller.stop_reason for session in arena.cars} == {battle.result}
+
+
+def test_without_sides_the_same_cars_would_touch(arena, monkeypatch):
+    """Makes sure the test above really tests something."""
+    monkeypatch.setattr(Battle, "_place", lambda self, number: 0.0)
+    arena.battle()
+    assert arena.touched > 0
+
+
+def test_nothing_is_learned_in_a_battle(arena):
+    def speeds():
+        return [[(s.speed, s.limit, s.length) for s in session.store.last_used().sections] for session in arena.cars]
+
+    before = speeds()
+    arena.battle()
+    assert speeds() == before
+
+
+def test_a_car_that_leaves_the_track_loses(arena):
+    arena.telemetry()
+    asyncio.run(arena.garage._start_battle())
+    arena.run(10)
+    arena.cars[0].sim_car.off_track = True
+    arena.run(5)
+    assert not arena.garage.driving
+    assert arena.garage.battle.winner == 2
+    assert arena.cars[1].controller.stop_reason == "Car 1 left the track, so car 2 wins the battle"
+    assert arena.garage._battle_pace == pytest.approx(0.9)  # the next battle is a bit slower
+
+
+def test_training_works_as_before_after_a_battle(arena):
+    arena.battle()
+    asyncio.run(arena.garage._start())
+    controller = arena.cars[0].controller
+    assert controller.orders().practise and controller.orders().place is None
+    assert controller.shown_line is None and controller.learns_from_mistakes
+    assert arena.garage.snapshot()["battle"]["phase"] is None
+
+
+def test_what_a_battle_needs(tmp_path, monkeypatch):
+    arena = Arena(tmp_path, monkeypatch)
+    garage = arena.garage
+    with pytest.raises(RuntimeError, match="exactly two"):
+        asyncio.run(garage._start_battle())
+    garage.selected = {"sim1", "sim2"}
+    with pytest.raises(RuntimeError, match="steering test first"):
+        asyncio.run(garage._start_battle())
+    for session in arena.cars:
+        save_steering(session.store.folder, SideSteering(80, ASSIST_HIGH, 3.2))
+    with pytest.raises(RuntimeError, match="drive some laps alone"):
+        asyncio.run(garage._start_battle())
+    assert not garage.driving
+
+
+def test_stop_during_the_countdown(tmp_path, monkeypatch):
+    arena = Arena(tmp_path, monkeypatch)
+    arena.learn(80)
+    monkeypatch.setattr(garage_module, "COUNTDOWN", 3)
+    garage = arena.garage
+    garage.set_battle(True, 5)
+
+    async def start_and_stop():
+        garage.begin_start()
+        await asyncio.sleep(0.05)
+        assert garage.snapshot()["battle"]["countdown"] == 3
+        garage.stop("stop button")
+        await asyncio.gather(garage._starting, return_exceptions=True)
+
+    asyncio.run(start_and_stop())
+    assert not garage.driving
+    assert garage.snapshot()["battle"]["countdown"] == 0
+
+
+def test_choice_is_remembered(tmp_path):
+    garage = Garage(Settings(), load_tiles(), tmp_path)
+    assert garage.battle_laps == 10
+    garage.set_battle(True, 20)
+    for chosen, laps in ((True, 0), (True, 51), (True, "5"), (1, 5), (None, None)):
+        garage.set_battle(chosen, laps)
+    assert (garage.battle_chosen, garage.battle_laps) == (True, 20)
+    again = Garage(Settings(), load_tiles(), tmp_path)
+    assert (again.battle_chosen, again.battle_laps) == (False, 20)  # the app always begins with training
+
+
+# ---- The plan ----
+
+
+class Plan:
+    """A battle without any cars: the test says where they are."""
+
+    def __init__(self, **options):
+        values = {"laps": 10, "ease": 0.08, "braking": 120, "learn_throttle": 20} | options
+        self.events = []
+        self.battle = Battle(
+            (1, 2), TURNS, event=self.events.append, choice=random.Random(1), **values
+        )
+        self.now = 0.0
+        self.learned = {1: 60, 2: 60}
+
+    def orders(self, first, second):
+        self.now += 1
+        where = {1: first, 2: second}
+        positions = {
+            number: None if place is None else Position(number, (1,), place % 14, 14, 60, self.learned[number])
+            for number, place in where.items()
+        }
+        return [self.battle.orders(number, positions, self.now) for number in (1, 2)]
+
+
+def test_start_side_by_side_and_slowly():
+    plan = Plan()
+    assert [(o.place, o.ceiling) for o in plan.orders(None, None)] == [(-1, 20), (1, 20)]
+    assert [(o.place, o.ceiling) for o in plan.orders(0.1, None)] == [(-1, 20), (1, 20)]  # waits for car 2
+    left, right = plan.orders(0.2, 0.1)
+    assert (left.place, right.place) == (-1, 1)
+    assert left.ceiling is right.ceiling is None
+    assert plan.events == ["Go!"]
+
+
+def chasing():
+    plan = Plan()
+    plan.battle._front = 1
+    plan.orders(0.2, 0.1)
+    plan.orders(1.5, 0.5)
+    assert plan.battle.phase == "chase"
+    return plan
+
+
+def test_car_in_front_waits_and_the_one_behind_keeps_its_distance():
+    plan = chasing()
+    near = plan.orders(3, 2.3)
+    far = plan.orders(5, 2.5)
+    assert near[0].place is near[1].place is None  # both on the racing line
+    assert far[0].pace < near[0].pace < near[1].pace
+    assert near[1].ceiling < far[1].ceiling
+    assert near[1].ceiling == pytest.approx(60, abs=10)  # about as fast as the car in front
+
+
+def test_nobody_waits_in_the_last_lap_or_without_ease():
+    plan = chasing()
+    plan.battle._rest = 999
+    plan.battle._cars[1].total += 9 * 14
+    plan.battle._cars[2].total += 9 * 14
+    first, second = plan.orders(3, 2)
+    assert first.pace == second.pace
+    plan = chasing()
+    plan.battle._ease, plan.battle._rest = 0, 999
+    first, second = plan.orders(3, 2)
+    assert first.pace == second.pace
+
+
+def test_faster_car_holds_back():
+    plan = chasing()
+    _, rear = plan.orders(3, 2.3)
+    front, _ = plan.orders(3.1, 2.4)
+    plan.learned = {1: 90, 2: 60}
+    slower, same = plan.orders(3.2, 2.5)
+    assert slower.pace == pytest.approx(front.pace * 60 / 90)
+    assert same.pace == rear.pace
+
+
+def test_attack_goes_to_the_inside_before_a_long_curve():
+    plan = chasing()
+    plan.battle._rest = 0
+    plan.orders(2.6, 1.6)  # the four right curves begin at 4
+    assert plan.battle.phase == "overtake"
+    first, second = plan.orders(2.9, 2.0)
+    assert (first.place, second.place) == (-1, 1)
+    assert first.pace < second.pace  # gives way
+    plan.orders(5, 5.2)
+    assert plan.battle.overtakes == 0  # not clear yet
+    plan.orders(5.5, 6.2)
+    assert (plan.battle.phase, plan.battle.overtakes) == ("chase", 1)
+    assert plan.events[-1] == "Car 2 has overtaken car 1"
+
+
+def test_attack_that_does_not_work_ends():
+    plan = chasing()
+    plan.battle._rest = 0
+    plan.orders(2.6, 1.6)
+    for step in range(1, 40):
+        plan.orders(2.6 + step / 2, 2.3 + step / 2)  # car 2 never gets past
+    first, second = plan.orders(23, 22.8)
+    assert second.pace < first.pace  # falls back
+    plan.orders(24, 23)
+    assert (plan.battle.phase, plan.battle.overtakes) == ("chase", 0)
+
+
+def test_both_go_slowly_while_one_does_not_know_its_place():
+    plan = chasing()
+    assert [order.ceiling for order in plan.orders(3, None)] == [20, 20]
+
+
+def test_winner_and_the_end():
+    plan = chasing()
+    for step in range(3, 142):
+        orders = plan.orders(step, step - 1)
+        if step < 140:
+            assert orders[0].stop is None and plan.battle.winner is None
+    assert plan.battle.winner == 1
+    assert orders[0].stop == "Car 1 wins the battle after 10 laps"  # when both have crossed the line
+
+
+# ---- Steering test ----
+
+
+def test_steering_test_measures_the_way_to_the_side(tmp_path, monkeypatch):
+    arena = Arena(tmp_path, monkeypatch)
+    arena.learn(80)
+    session = arena.cars[0]
+    (session.store.folder / "steering.json").unlink()
+    arena.telemetry()
+    asyncio.run(arena.garage._start_steering_test(session))
+    arena.run(150, [session])
+    steering = load_steering(session.store.folder)
+    assert "Steering test done" in session.controller.stop_reason
+    really = steering.steer / STEER_TO_THE_EDGE[steering.assist] * EDGE * 100
+    assert steering.offset == pytest.approx(really, abs=0.5)  # cm
+    assert steering.assist == ASSIST_HIGH
+    assert arena.garage.snapshot()["cars"][0]["side"] == steering.offset
+
+
+@pytest.mark.parametrize(("medium", "works"), [(75, True), (2000, False)])
+def test_steering_test_with_strong_lane_keeping(tmp_path, monkeypatch, medium, works):
+    monkeypatch.setitem(STEER_TO_THE_EDGE, ASSIST_HIGH, 2000)
+    monkeypatch.setitem(STEER_TO_THE_EDGE, ASSIST_MEDIUM, medium)
+    arena = Arena(tmp_path, monkeypatch)
+    arena.learn(80)
+    session = arena.cars[0]
+    (session.store.folder / "steering.json").unlink()
+    arena.telemetry()
+    asyncio.run(arena.garage._start_steering_test(session))
+    arena.run(400, [session])
+    steering = load_steering(session.store.folder)
+    if works:
+        assert steering.assist == ASSIST_MEDIUM
+    else:
+        assert steering is None
+        assert "too little to overtake" in session.controller.stop_reason
+
+
+def test_car_that_leaves_the_track_in_the_steering_test(tmp_path, monkeypatch):
+    arena = Arena(tmp_path, monkeypatch)
+    arena.learn(80)
+    session = arena.cars[0]
+    (session.store.folder / "steering.json").unlink()
+    speeds = [s.speed for s in session.store.last_used().sections]
+    arena.telemetry()
+    asyncio.run(arena.garage._start_steering_test(session))
+    arena.run(15, [session])
+    session.sim_car.off_track = True
+    arena.run(5, [session])
+    assert not arena.garage.driving
+    assert "run the test again" in arena.garage.message
+    assert load_steering(session.store.folder) is None
+    assert [s.speed for s in session.store.last_used().sections] == speeds
+
+
+def test_damaged_steering_file_counts_as_not_tested(tmp_path):
+    for text in ("", "{}", '{"steer": 500, "assist": 34, "offset": 3}', '{"steer": 50, "assist": 98, "offset": 3}'):
+        (tmp_path / "steering.json").write_text(text, encoding="utf-8")
+        assert load_steering(tmp_path) is None
+
+
+def test_line_of_the_dashboard_stays_for_the_speeds(arena):
+    arena.telemetry()
+    asyncio.run(arena.garage._start_battle())
+    controller = arena.cars[0].controller
+    assert controller.line == LineChoice()  # speeds
+    assert controller.shown_line.name == "racing line"  # way through the curves

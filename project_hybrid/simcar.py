@@ -25,7 +25,9 @@ BRAKING = 2.2  # m/s2
 MAX_SPIN = 0.55
 # Steering while the lane keeping pulls the car back to the middle (all invented): the steering
 # value that would push the car to the edge of its lane, for each assist level.
-STEER_TO_THE_EDGE = {0x22: 75, 0x42: 40, 0x52: 25, 0x62: 5}
+# With the strongest level, 40 hardly moved the real car, so the values are high.
+STEER_TO_THE_EDGE = {0x22: 150, 0x42: 75, 0x52: 30, 0x62: 5}
+EDGE = 0.06  # m from the middle; further out and the car leaves the track
 SIDEWAYS_TIME = 0.15  # s; how slowly the car moves across the lane
 TIME_STEP = 0.005  # s; the simulation advances in steps of this size
 
@@ -37,12 +39,14 @@ class Piece:
     tile: int
     length: float  # m
     max_speed: float = math.inf  # m/s; faster than this and the car leaves the track
+    turn: int = 0  # -1 for a left curve, 1 for a right curve
 
 
 START = Piece(0x01, 0.35)
 STRAIGHT = Piece(0x02, 0.35)
-LEFT = Piece(0x03, 0.35, max_speed=0.56)
-HAIRPIN_LEFT = Piece(0x05, 0.50, max_speed=0.35)
+LEFT = Piece(0x03, 0.35, max_speed=0.56, turn=-1)
+HAIRPIN_LEFT = Piece(0x05, 0.50, max_speed=0.35, turn=-1)
+RADIUS = 0.34  # m, of all curves, in the middle of the track
 
 # A closed loop. Identical pieces in a row are there on purpose: this car reports
 # them as one long tile, which is what the real car may do too.
@@ -74,7 +78,9 @@ class SimCar:
         self.speed = 0.0  # m/s, negative = backwards
         self.wheel_speed = 0.0  # m/s; different when the wheels spin or slide
         self.start = start
-        self.distance = start  # m from the beginning of the start/finish piece in the first lap
+        # m along the middle of the track, from the beginning of the start/finish piece in the first lap
+        self.distance = start
+        self.pieces = 0  # counts the pieces of track, like the real car
         self.place = 0.0  # across the lane: -1 is the left edge, 1 the right edge
         self.off_track = False
         self.battery_raw = 155
@@ -96,12 +102,16 @@ class SimCar:
     @property
     def piece(self) -> Piece:
         """The piece the car is on."""
+        return self.track[self.piece_number]
+
+    @property
+    def piece_number(self) -> int:
         position = self.distance % self.track_length
-        for piece in self.track:
+        for number, piece in enumerate(self.track):
             if position < piece.length:
-                return piece
+                return number
             position -= piece.length
-        return self.track[-1]  # only reached through floating point rounding
+        return len(self.track) - 1  # only reached through floating point rounding
 
     def receive(self, frame: bytes) -> None:
         """Take one command frame, as if it had arrived over Bluetooth."""
@@ -138,6 +148,12 @@ class SimCar:
         self.place = 0.0
         self.off_track = False
 
+    def put_beside(self, place: float, before_line: float = 0.15) -> None:
+        """Put the car just before start/finish, on one side of the track, for a battle."""
+        self.put_back()
+        self.distance = -before_line
+        self.place = place
+
     def _move(self) -> None:
         self._since_command += TIME_STEP
         if self.command_timeout is not None and self._since_command > self.command_timeout:
@@ -153,7 +169,11 @@ class SimCar:
         self.speed += max(-grip, min(grip, spin))
         # From a standstill, the real car was only tried with a small throttle.
         slides = spin > MAX_SPIN and self.speed > 0.15
-        self.distance += self.speed * TIME_STEP
+        # On the inside of a curve the way is shorter, so the car gets further.
+        before = self.piece_number
+        self.distance += self.speed * TIME_STEP / (1 - self.track[before].turn * self.place * EDGE / RADIUS)
+        if self.piece_number != before:
+            self.pieces += 1
         # The place across the lane does NOT change how fast a curve can be driven here. So the
         # simulation can show that a line gets steered, but not that it is faster.
         steer = (self._steer_byte + 128) % 256 - 128
@@ -172,6 +192,7 @@ class SimCar:
         data[2] = 0x9C  # gravity: -1 g
         data[9] = self._counter
         data[10] = self.battery_raw
+        data[11] = self.pieces % 256
         data[16] = min(255, round(abs(self.wheel_speed) / SPEED_UNIT))
         if self._track_mode:
             data[12] = protocol.OFF_TRACK_TILE if self.off_track else self.piece.tile

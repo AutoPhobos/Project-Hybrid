@@ -26,6 +26,7 @@ class Position:
     place: float  # pieces of track since start/finish
     lap: int  # pieces of track in one lap
     speed: float
+    learned: float = 1.0  # the average speed in a lap that this car has learned
     standing: bool = False  # it reports no tiles any more, so it probably lies there
 
 

@@ -3,7 +3,6 @@ const $ = (id) => document.getElementById(id);
 const IDLE = 'Put the car on the track and press Start.';
 const COLOURS = ['#ffc61a', '#4fb3f0', '#7ed083', '#f59bc0', '#f4f7f8', '#c3a6f0'];   // by car number
 const colourOf = (car) => COLOURS[(car.number - 1) % COLOURS.length];
-let lineSteer = 1;   // the steering value that belongs to the edge of the lane
 let shownId = null;   // the car whose laps, tiles, log and speeds are on the page
 const MODES = {
   'looking for start/finish': 'Driving slowly to find start/finish',
@@ -34,6 +33,10 @@ for (const radio of document.querySelectorAll('[name=source]')) {
 $('cap').oninput = () => { $('cap-value').textContent = $('cap').value; };
 $('cap').onchange = () => send('throttle_cap', { value: Number($('cap').value) });
 $('training').onchange = () => send('training', { mode: $('training').value });
+
+const sendBattle = () => send('battle', { on: document.querySelector('[name=mode]:checked').value === 'battle', laps: Number($('battle-laps').value) });
+$('battle-laps').onchange = sendBattle;
+for (const radio of document.querySelectorAll('[name=mode]')) radio.onchange = sendBattle;
 
 const sendLine = () => send('line', { name: $('line').value, steer: Number($('line-steer').value) });
 $('line-steer').oninput = () => { $('line-steer-value').textContent = $('line-steer').value; };
@@ -68,7 +71,6 @@ function fill(list, items, make) {
 
 function show(state) {
   const { cars, driving, busy } = state;
-  lineSteer = state.line_steer;
   const connected = cars.some((car) => car.connection !== 'disconnected');
   const shown = cars.find((car) => car.id === shownId) ?? cars.find((car) => car.selected) ?? cars[0] ?? null;
   shownId = shown?.id ?? null;
@@ -99,13 +101,14 @@ function show(state) {
   $('source').disabled = connected || busy;
   document.querySelector(`[value=${state.simulated ? 'simulated' : 'real'}]`).checked = true;
 
+  showBattle(state);
   const status = statusOf(state, shown);
   if ($('status').textContent !== status) $('status').textContent = status;
   $('clock').textContent = typeof shown?.running_lap === 'number' ? seconds(shown.running_lap) : '';
 
   $('no-cars').hidden = cars.length > 0;
-  when('cars', [driving || busy, shownId, cars.map(({ id, selected, ...car }) => [id, selected, carState(car)])],
-    () => drawCars(cars, driving || busy));
+  when('cars', [driving || busy, shownId, state.battle.chosen, cars.map((car) => car.side), cars.map(({ id, selected, ...car }) => [id, selected, carState(car)])],
+    () => drawCars(cars, driving || busy, state.battle.chosen));
   for (const label of document.querySelectorAll('.whose')) label.textContent = cars.length > 1 ? ` of car ${shown.number}` : '';
 
   when('laps', shown?.lap_times ?? [], (laps) => {
@@ -137,8 +140,40 @@ function show(state) {
   placeCars(sections ? cars.filter((car) => car.track && car.track.index !== null && tiles(car) === tiles(shown)) : []);
 }
 
+// ---- Battle ----
+function showBattle({ battle, cars, driving, busy }) {
+  $('mode').disabled = $('battle-laps').disabled = driving || busy;
+  document.querySelector(`[name=mode][value=${battle.chosen ? 'battle' : 'training'}]`).checked = true;
+  $('laps-label').hidden = $('grid-hint').hidden = !battle.chosen;
+  when('battle-laps', [battle.laps, battle.max_laps], ([value, max]) => Object.assign($('battle-laps'), { value, max }));
+  const grid = cars.filter((car) => car.selected).sort((a, b) => a.number - b.number);
+  const text = grid.length === 2 ? `car ${grid[0].number} on the left, car ${grid[1].number} on the right` : 'the lower number on the left';
+  if ($('grid').textContent !== text) $('grid').textContent = text;
+
+  $('lights').hidden = !battle.countdown;
+  [...$('lights').children].forEach((light, i) => light.classList.toggle('on', i < battle.countdown));
+
+  const racing = battle.standings.length > 0 && !battle.countdown;
+  $('standings').hidden = !racing;
+  // Two numbers a second are enough to read.
+  when('standings', racing ? [battle.standings.map(({ number, lap }) => [number, lap]), battle.overtakes, Math.floor(Date.now() / 500)] : [], () => {
+    fill($('standings'), battle.standings, (item, { number, lap, gap }, place) => {
+      const badge = Object.assign(document.createElement('span'), { className: 'number', textContent: number });
+      badge.style.background = colourOf({ number });
+      item.append(badge, place === 0 ? `lap ${lap} of ${battle.laps}` : `${gap} cm behind`);
+    });
+  });
+}
+
+const BATTLE = { start: 'Rolling to start/finish', overtake: 'Side by side', chase: 'Chasing', finished: 'Finished' };
 function statusOf(state, shown) {
   if (state.message) return state.message;
+  if (state.battle.phase) {
+    const { phase, result, overtakes } = state.battle;
+    const passes = `${overtakes} overtaking ${overtakes === 1 ? 'move' : 'moves'}`;
+    if (result) return `${result}. ${passes}`;
+    if (state.driving) return `${BATTLE[phase]}. ${passes}`;
+  }
   if (shown?.mode) {
     const which = state.cars.length > 1 ? `Car ${shown.number}: ` : '';
     return which + MODES[shown.mode] + (shown.mode === 'racing' ? `, throttle ${shown.throttle} of ${shown.throttle_cap}` : '');
@@ -155,7 +190,7 @@ function carState(car) {
   if (car.lap_times.length) parts.push(`best lap ${seconds(Math.min(...car.lap_times))}`);
   return parts.join(', ');
 }
-function drawCars(cars, locked) {
+function drawCars(cars, locked, battle) {
   fill($('cars'), cars, (item, car) => {
     const tick = Object.assign(document.createElement('input'), { type: 'checkbox', checked: car.selected, disabled: locked });
     tick.setAttribute('aria-label', `${car.name} drives`);
@@ -166,6 +201,12 @@ function drawCars(cars, locked) {
     name.onclick = () => { shownId = car.id; };
     const state = Object.assign(document.createElement('small'), { textContent: carState(car) });
     item.append(tick, number, name, state);
+    if (battle) {
+      const text = car.side === null ? 'Steering test' : `Steering test again (${car.side.toFixed(1)} cm)`;
+      const test = Object.assign(document.createElement('button'), { className: 'test', textContent: text, disabled: locked });
+      test.onclick = () => send('steering_test', { car: car.id });
+      item.append(test);
+    }
     item.classList.toggle('shown', car.id === shownId && cars.length > 1);
   });
 }
@@ -244,7 +285,7 @@ function placeCars(cars) {
     const marker = markers[car.id] ??= makeMarker(car);
     const from = starts[car.track.index], to = starts[car.track.index + 1];
     const { x, y, angle } = at(from + (to - from) * car.track.progress);
-    const aside = car.track.steer / lineSteer * LANE;
+    const aside = car.track.place * LANE;
     marker.style.transform = `translate(${x + Math.cos(angle) * aside}px, ${y + Math.sin(angle) * aside}px)`;
     if (!marker.isConnected) $('markers').append(marker);   // only now, or it would fly in from the corner
   }

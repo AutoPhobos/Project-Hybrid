@@ -15,7 +15,13 @@
       <label><input type="radio" name="source" value="real" checked> Real cars</label>
       <label><input type="radio" name="source" value="simulated"> Simulation</label>
     </fieldset>
-    <label>Training <select id="training"></select></label>
+    <fieldset id="mode">
+      <legend class="hidden">What to do</legend>
+      <label title="Every car learns the track and gets faster."><input type="radio" name="mode" value="training" checked> Training</label>
+      <label title="Two cars start side by side, chase each other and overtake."><input type="radio" name="mode" value="battle"> Battle</label>
+    </fieldset>
+    <label id="laps-label">Laps <input type="number" id="battle-laps" min="1" step="1"></label>
+    <label>Learning <select id="training"></select></label>
     <label title="The car never gets more than this. It works its way up lap by lap.">
       Top throttle <input type="range" id="cap" step="1"> <output id="cap-value"></output>
     </label>
@@ -37,6 +43,8 @@
       </svg>
       <div id="infield">
         <div id="message">
+          <div id="lights" aria-hidden="true" hidden><i></i><i></i><i></i></div>
+          <ol id="standings" hidden></ol>
           <p id="status" role="status">Put the car on the track and press Start.</p>
           <p id="clock"></p>
         </div>
@@ -53,6 +61,7 @@
         <h2>Cars</h2>
         <p id="no-cars">Start looks for your car. With several cars, find them first and tick the ones that should drive.</p>
         <ul id="cars"></ul>
+        <p id="grid-hint">Before the first battle, every car needs a steering test. It takes about a minute, with only this car on the track. For the battle, put both cars side by side just before start/finish: <span id="grid"></span>.</p>
         <button id="find" class="quiet">Find cars</button>
       </section>
       <section>

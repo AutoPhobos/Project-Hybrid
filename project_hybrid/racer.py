@@ -297,6 +297,12 @@ class Racer:
         too_long = self._distance > longest or elapsed > longest / slowest
         return not self.lost and not self.held_up and too_long and elapsed > OVERDUE_MINIMUM
 
+    def learned_speed(self) -> float:
+        """Average of a whole lap. Braking and speeding up are left out."""
+        sections = self.track.sections
+        seconds = sum(section.length / self._speed_in(section) for section in sections)
+        return sum(section.length for section in sections) / seconds
+
     def place(self) -> float:
         """Estimated place on the track, in pieces since start/finish."""
         done = sum(section.pieces for section in self.track.sections[: self.index])

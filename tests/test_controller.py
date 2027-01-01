@@ -36,7 +36,7 @@ def test_throttle_cap_holds_whatever_the_driver_wants(tmp_path):
     sim = Simulation(tmp_path)
     sim.controller.start()
     for wanted, sent in [(127, 40), (40, 40), (-50, 0)]:
-        sim.controller.driver.throttle = lambda now, wanted=wanted: wanted
+        sim.controller.driver.throttle = lambda now, orders, wanted=wanted: wanted
         assert sim.controller.next_command()[6] == (THROTTLE_NEUTRAL + sent) & 0xFF
 
 
@@ -69,8 +69,8 @@ def test_stops_without_tiles(tmp_path):
     sim.run(2)
     sim.car.off_track = True
     lost_at = sim.now
-    assert "no track tile" in sim.run_until_stopped()
-    assert sim.now - lost_at == pytest.approx(3, abs=0.2)
+    assert "reads no track" in sim.run_until_stopped()
+    assert sim.now - lost_at == pytest.approx(60 / 24, abs=0.3)  # after less than two pieces of track
 
 
 def test_stops_when_stuck(tmp_path):

@@ -61,7 +61,7 @@ def test_two_curves_in_a_row():
 
 def test_centre_and_unknown_curves_do_not_steer():
     for line in (plan("centre", 1, 3, 2, 4), plan("racing line", 1, 0x0A, 2, 0x33)):
-        assert {line.steer(index, step / 10) for index in range(4) for step in range(11)} == {0}
+        assert {line.place(index, step / 10) for index in range(4) for step in range(11)} == {0}
 
 
 @pytest.mark.parametrize("name", LINES)
@@ -113,8 +113,8 @@ def test_the_simulated_car_drives_the_line(tmp_path):
     assert {steer for _, _, _, steer, _ in learning[:-1]} == {0}  # only steers on a known track
     left = [place for _, tile, place, *_ in racing if tile == LEFT.tile]
     right = [place for _, tile, place, *_ in racing if tile == RIGHT.tile]
-    assert min(left) < -0.25 and max(right) > 0.25  # inside
-    assert max(left) > 0.25  # outside at the entry
+    assert min(left) < -0.15 and max(right) > 0.15  # inside
+    assert max(left) > 0.15  # outside at the entry
     assert max(abs(frame[2]) for frame in racing) < 0.7  # never near the edge
     assert {assist for *_, assist in frames} == {protocol.ASSIST_HIGH}  # lane keeping stays on
 
@@ -129,7 +129,7 @@ def test_no_steering_after_a_stop_or_when_lost(tmp_path):
     sim.run(20, until=lambda: sim.controller.steer != 0)
     assert sim.controller.steer != 0
     sim.controller.driver.racer.lost = True
-    assert sim.controller.driver.steer() == 0
+    assert sim.controller.driver.place() == 0
     sim.controller.stop("stop button")
     assert sim.controller.steer == 0
     assert sim.controller.next_command() == protocol.stop_command()

@@ -11,16 +11,24 @@ from dataclasses import replace
 from pathlib import Path
 
 from project_hybrid import traffic
+from project_hybrid.battle import Battle
 from project_hybrid.connection import Car, find_cars
-from project_hybrid.line import LINES, MAX_LINE_STEER, MIN_LINE_STEER, LineChoice
+from project_hybrid.line import DEFAULT_LINE, LINES, MAX_LINE_STEER, MIN_LINE_STEER, LineChoice
 from project_hybrid.protocol import MAX_THROTTLE
 from project_hybrid.session import Session
 from project_hybrid.settings import DEFAULT_TRAINING, Settings, load_training
 from project_hybrid.simcar import SimCar
+from project_hybrid.steering_test import SteeringTest, load_steering, save_steering
 from project_hybrid.tiles import TileType
 
 # Simulated cars: top speed in m/s, and where on the track they start (share of the lap).
 SIMULATED_CARS = ((1.27, 0.0), (1.17, 0.35), (1.37, 0.7))
+
+MAX_BATTLE_LAPS = 50
+COUNTDOWN = 3  # seconds
+BATTLE_PACE = 0.95  # share of the learned speeds
+MORE_CAREFUL = 0.05  # so much less after every battle in which a car left the track ...
+LOWEST_PACE = 0.7  # ... but never less than this
 
 
 class Garage:
@@ -28,6 +36,11 @@ class Garage:
         self._choice_file = data_folder / "dashboard.json"
         self.settings = replace(settings, throttle_cap=self._saved_throttle_cap(settings))
         self.line = self._saved_line()
+        self.battle_laps = self._saved_battle_laps(settings)
+        self.battle_chosen = False  # True: Start begins a battle
+        self.battle: Battle | None = None  # stays after the end, so the dashboard can show the result
+        self._countdown = 0
+        self._battle_pace = BATTLE_PACE
         self.trainings = load_training()
         self.training = DEFAULT_TRAINING
         self.simulated = False
@@ -94,6 +107,14 @@ class Garage:
                 session.controller.line = self.line
             self._save_choices()
 
+    def set_battle(self, chosen, laps) -> None:
+        if self.driving or self.busy or type(chosen) is not bool or not self._valid_laps(laps):
+            return
+        self.battle_chosen, self.battle_laps = chosen, laps
+        if not chosen:
+            self.battle = None
+        self._save_choices()
+
     def track_changed(self) -> None:
         for session in self.sessions.values():
             session.controller.track_changed()
@@ -113,7 +134,12 @@ class Garage:
     def begin_start(self) -> None:
         """The one button: find and connect the cars if needed, then drive."""
         if not self.driving:
-            self._begin(self._start())
+            self._begin(self._start_battle() if self.battle_chosen else self._start())
+
+    def begin_steering_test(self, car_id: str) -> None:
+        """This car alone drives some slow laps, to find out how it gets to the side."""
+        if not self.driving and car_id in self.sessions:
+            self._begin(self._start_steering_test(self.sessions[car_id]))
 
     def begin_disconnect(self) -> None:
         if self._closing is None or self._closing.done():
@@ -156,15 +182,44 @@ class Garage:
             "lines": list(LINES),
             "line_steer": self.line.steer,
             "line_steer_range": [MIN_LINE_STEER, MAX_LINE_STEER],
+            "battle": self._battle_snapshot(),
             "training": self.training,
             "trainings": list(self.trainings),
             "cars": [
-                session.snapshot() | {"selected": car_id in self.selected}
+                session.snapshot() | {"selected": car_id in self.selected, "side": self._side(session)}
                 for car_id, session in self.sessions.items()
             ],
         }
 
+    def _battle_snapshot(self) -> dict:
+        battle = self.battle
+        return {
+            "chosen": self.battle_chosen,
+            "laps": self.battle_laps,
+            "max_laps": MAX_BATTLE_LAPS,
+            "countdown": self._countdown,
+            "phase": battle.phase if battle else None,
+            "result": battle.result if battle else None,
+            "winner": battle.winner if battle else None,
+            "overtakes": battle.overtakes if battle else 0,
+            "standings": battle.standings() if battle else [],
+        }
+
+    @staticmethod
+    def _side(session: Session) -> float | None:
+        """How many cm this car can drive at the side, or None if it has not been tested."""
+        steering = load_steering(session.store.folder)
+        return steering.offset if steering else None
+
     # ---- Inside ----
+
+    @staticmethod
+    def _valid_laps(value) -> bool:
+        return type(value) is int and 1 <= value <= MAX_BATTLE_LAPS
+
+    def _saved_battle_laps(self, settings: Settings) -> int:
+        value = self._saved_choices().get("battle_laps")
+        return value if self._valid_laps(value) else min(settings.battle_laps, MAX_BATTLE_LAPS)
 
     @staticmethod
     def _valid_cap(value, settings: Settings) -> bool:
@@ -195,6 +250,7 @@ class Garage:
             "throttle_cap": self.settings.throttle_cap,
             "line": self.line.name,
             "line_steer": self.line.steer,
+            "battle_laps": self.battle_laps,
         }
         self._choice_file.write_text(json.dumps(choices), encoding="utf-8")
 
@@ -240,6 +296,99 @@ class Garage:
         self.message = None
         return sessions
 
+    async def _start_battle(self) -> None:
+        if len(self.selected) != 2:
+            raise RuntimeError("A battle needs exactly two cars. Tick both and press Start")
+        sessions = await self._connect()
+        steering = {session.car.id: load_steering(session.store.folder) for session in sessions}
+        for session in sessions:
+            if not steering[session.car.id]:
+                raise RuntimeError(
+                    f"{self._name(session)} needs its steering test first, or the cars would touch. "
+                    "Put it alone on the track and press Steering test"
+                )
+        tracks = [session.store.last_used() for session in sessions]
+        if None in tracks or len({tuple(s.tile for s in track.sections) for track in tracks}) != 1:
+            raise RuntimeError("Let each car drive some laps alone on this track before the battle")
+        sections = tracks[0].sections
+        battle = Battle(
+            (sessions[0].number, sessions[1].number),
+            [turn for s, turn in zip(sections, self._turns(sections)) for _ in range(s.pieces)],
+            self.battle_laps,
+            self.settings.battle_ease / 100,
+            self.settings.braking,
+            self.settings.learn_throttle,
+            self._battle_pace,
+            event=lambda text: [session.controller.event(text) for session in sessions],
+        )
+        for session, place in zip(sessions, (-1, 1)):
+            if session.sim_car:
+                session.sim_car.put_beside(place * 0.6)
+        await asyncio.gather(*(session.get_ready() for session in sessions))
+        try:
+            for self._countdown in range(COUNTDOWN, 0, -1):
+                self.message = f"Battle starts in {self._countdown}"
+                await asyncio.sleep(1)
+        finally:  # also if Stop cancels it
+            self._countdown = 0
+        self.message = None
+        self.battle = battle
+        self._go(
+            sessions,
+            lambda session: self._battle_orders(battle, steering, sessions, session),
+            # The speeds are only "racing" speeds on a racing line.
+            shown_line=LineChoice("racing line") if self.line.name == DEFAULT_LINE else self.line,
+            first_steer=lambda session: steering[session.car.id].steer * (-1 if session is sessions[0] else 1),
+        )
+
+    async def _start_steering_test(self, session: Session) -> None:
+        self.message = f"Connecting to {session.car.name}"
+        await session.connect()
+        track = session.store.last_used()
+        if not track:
+            raise RuntimeError("Let this car learn the track first, then run the steering test")
+        if session.sim_car and session.sim_car.off_track:
+            session.sim_car.put_back()
+        await session.get_ready()
+        self.message = None
+        test = SteeringTest(self._turns(track.sections), session.controller.event)
+        self._go([session], lambda session: test.orders(session.controller.driver.racer), LineChoice())
+
+        def stopped():
+            if test.result:
+                save_steering(session.store.folder, test.result)
+            elif session.controller.stopped_off_track:
+                self.message = test.left_track()
+                if test.result:
+                    save_steering(session.store.folder, test.result)
+
+        session.controller.on_stop = stopped
+
+    def _go(self, sessions: list[Session], orders, shown_line: LineChoice, first_steer=lambda session: 0) -> None:
+        """Start cars that follow orders instead of practising."""
+        try:
+            for session in sessions:
+                controller = session.controller
+                controller.training = self.trainings[self.training]
+                controller.orders = lambda session=session: orders(session)
+                controller.on_stop = lambda session=session: self._car_stopped(session)
+                controller.shown_line = shown_line
+                controller.learns_from_mistakes = False
+                controller.start(alone=False, steer=first_steer(session))
+        except Exception as error:
+            self._stop_cars(sessions, str(error))
+            raise
+
+    @staticmethod
+    def _battle_orders(battle: Battle, steering: dict, sessions: list[Session], session: Session):
+        positions = {s.number: s.controller.position(s.number) for s in sessions}
+        orders = battle.orders(session.number, positions, session.controller.now())
+        mine = steering[session.car.id]
+        return replace(orders, strength=mine.steer, assist=mine.assist)
+
+    def _turns(self, sections) -> list[int]:
+        return [self._tiles[s.tile].turn if s.tile in self._tiles else 0 for s in sections]
+
     async def _start(self) -> None:
         # All or none: a car that can't start may stand in the way of the others.
         sessions = await self._connect()
@@ -247,8 +396,10 @@ class Garage:
             for session in sessions:
                 session.sim_car.put_back()
         await asyncio.gather(*(session.get_ready() for session in sessions))
+        self.battle = None
         try:
             for session in sessions:
+                self._drive_normally(session)
                 session.controller.training = self.trainings[self.training]
                 session.controller.start(alone=len(sessions) == 1)
         except Exception as error:
@@ -260,26 +411,46 @@ class Garage:
         number = next(n for n in range(1, len(taken) + 2) if n not in taken)
         session = Session(self.settings, self._tiles, self._data_folder, car, number, sim_car)
         session.controller.line = self.line
-        session.controller.traffic_ceiling = lambda: self._ceiling(session)
-        session.controller.on_stop = lambda: self._car_stopped(session)
+        self._drive_normally(session)
         self.sessions[car.id] = session
+
+    def _drive_normally(self, session: Session) -> None:
+        session.controller.orders = lambda: traffic.Orders(ceiling=self._ceiling(session))
+        session.controller.on_stop = lambda: self._car_stopped(session)
+        session.controller.shown_line = None
+        session.controller.learns_from_mistakes = True
 
     def _connected(self) -> list[Session]:
         return [s for s in self.sessions.values() if s.connection_state != "disconnected"]
 
-    def _ceiling(self, session: Session) -> int | None:
+    def _ceiling(self, session: Session) -> float | None:
         others = [s for s in self.sessions.values() if s is not session and s.controller.driving]
         return traffic.ceiling(
             session.controller.position(session.number),
             [other.controller.position(other.number) for other in others],
             self.settings.min_gap_seconds,
             session.controller.driver.settings.learn_throttle,
+            self.settings.braking,
         )
 
     def _car_stopped(self, stopped: Session) -> None:
-        if not self._stopping_all:
-            others = [session for session in self.sessions.values() if session.controller.driving]
-            self._stop_cars(others, f"{stopped.car.name} stopped, so all cars stop")
+        if stopped.controller.stopped_off_track and not stopped.controller.learns_from_mistakes:
+            self._battle_pace = max(LOWEST_PACE, self._battle_pace - MORE_CAREFUL)
+        if self._stopping_all:
+            return
+        reason = f"{self._name(stopped)} stopped, so all cars stop"
+        if self.battle:
+            if stopped.controller.stopped_off_track:
+                self.battle.left_track(stopped.number)
+            if self.battle.winner is not None:
+                reason = self.battle.result
+        others = [session for session in self.sessions.values() if session.controller.driving]
+        self._stop_cars(others, reason)
+
+    @staticmethod
+    def _name(session: Session) -> str:
+        # Not the name of the real car, because it contains the Bluetooth address, and this is logged.
+        return f"Car {session.number}"
 
     def _stop_cars(self, sessions: list[Session], reason: str) -> None:
         self._stopping_all = True
