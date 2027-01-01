@@ -30,6 +30,8 @@ for (const action of ['start', 'stop', 'find', 'connect', 'disconnect', 'track_c
 for (const radio of document.querySelectorAll('[name=source]')) {
   radio.onchange = () => send('source', { simulated: radio.value === 'simulated' });
 }
+$('cap').oninput = () => { $('cap-value').textContent = $('cap').value; };
+$('cap').onchange = () => send('throttle_cap', { value: Number($('cap').value) });
 $('training').onchange = () => send('training', { mode: $('training').value });
 
 // Space always stops. It must never press the focused button, so both events are swallowed.
@@ -75,6 +77,11 @@ function show(state) {
   $('training').disabled = driving || busy;
   when('training', [state.trainings, state.training], ([names, chosen]) => {
     $('training').replaceChildren(...names.map((name) => new Option(name, name, false, name === chosen)));
+  });
+  $('cap').disabled = driving || busy;
+  when('cap', [state.throttle_cap_range, state.throttle_cap], ([[min, max], value]) => {
+    Object.assign($('cap'), { min, max, value });
+    $('cap-value').textContent = value;
   });
   $('source').disabled = connected || busy;
   document.querySelector(`[value=${state.simulated ? 'simulated' : 'real'}]`).checked = true;
@@ -204,6 +211,7 @@ function placeCars(cars) {
     const from = starts[car.track.index], to = starts[car.track.index + 1];
     const { x, y } = at(from + (to - from) * car.track.progress);
     marker.style.transform = `translate(${x}px, ${y}px)`;
+    if (!marker.isConnected) $('markers').append(marker);   // only now, or it would fly in from the corner
   }
 }
 function makeMarker(car) {
@@ -213,7 +221,6 @@ function makeMarker(car) {
   circle.style.fill = colourOf(car);
   text.textContent = car.number;
   group.append(circle, text);
-  $('markers').append(group);
   return group;
 }
 

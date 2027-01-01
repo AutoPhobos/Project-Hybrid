@@ -1,6 +1,8 @@
 """Several simulated cars on the same track, much faster than real time."""
 
 import asyncio
+import json
+from dataclasses import replace
 
 import pytest
 
@@ -172,6 +174,50 @@ def test_tracks_from_before_several_cars_are_still_used(tmp_path):
     again.start()
     again.run(4)
     assert [section.speed for section in again.sessions[0].controller.driver.track.sections] == speeds
+
+
+# ---- Top throttle ----
+
+
+def test_top_throttle_reaches_the_cars_and_is_remembered(tmp_path):
+    garage = Garage(Settings(), load_tiles(), tmp_path)
+    assert garage.snapshot()["throttle_cap"] == 40
+    garage.use_simulation(True)
+    garage.set_throttle_cap(127)
+    garage.use_simulation(False)
+    garage.use_simulation(True)
+    controller = garage.sessions["sim1"].controller
+    assert controller.settings.throttle_cap == 127
+    assert Garage(Settings(), load_tiles(), tmp_path).settings.throttle_cap == 127
+
+
+@pytest.mark.parametrize("value", [128, 29, 60.5, "60", None, True])
+def test_impossible_top_throttle_is_ignored(tmp_path, value):
+    garage = Garage(Settings(), load_tiles(), tmp_path)
+    garage.set_throttle_cap(value)
+    assert garage.settings.throttle_cap == 40
+    (tmp_path / "dashboard.json").write_text(json.dumps({"throttle_cap": value}), encoding="utf-8")
+    assert Garage(Settings(), load_tiles(), tmp_path).settings.throttle_cap == 40
+
+
+def test_car_goes_faster_than_40_but_never_above_the_top_throttle(tmp_path):
+    race = Race(tmp_path, ["sim1"])
+    race.garage.set_throttle_cap(60)
+    car = race.sessions[0].sim_car
+    car.track = tuple(replace(piece, max_speed=9) for piece in car.track)  # no limit in the curves
+    race.start()
+    highest = 0
+    for _ in range(3000):
+        race.run(0.045)
+        highest = max(highest, race.sessions[0].controller.throttle)
+    assert highest == 60
+
+
+def test_top_throttle_can_not_change_while_driving(tmp_path):
+    race = Race(tmp_path, ["sim1"])
+    race.start()
+    race.garage.set_throttle_cap(127)
+    assert race.garage.settings.throttle_cap == 40
 
 
 # ---- Finding real cars ----

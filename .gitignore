@@ -19,8 +19,9 @@ env/
 logs/
 *.log
 
-# Learned tracks
+# Learned tracks, and choices made in the dashboard
 tracks/
+dashboard.json
 
 # Editors and Windows
 .vscode/
