@@ -4,53 +4,69 @@
 # correct the name if needed and set confirmed = true.
 #
 # Only 0x01 is confirmed so far. The other names are community guesses from HybridX.
+#
+# kind decides how race mode starts: "straight" a little faster, "curve" slow.
+# When in doubt use "curve". A code that is not in this file counts as a curve.
+#
 # 0xFF is reserved: it means "no tile".
 
 [0x01]
 name = "Start/finish"
+kind = "straight"
 confirmed = true
 
 [0x02]
 name = "Straight"
+kind = "straight"
 confirmed = false
 
 [0x03]
 name = "Left curve"
+kind = "curve"
 confirmed = false
 
 [0x04]
 name = "Right curve"
+kind = "curve"
 confirmed = false
 
 [0x05]
 name = "Hairpin left"
+kind = "curve"
 confirmed = false
 
 [0x06]
 name = "Hairpin right"
+kind = "curve"
 confirmed = false
 
 [0x07]
 name = "Pit lane / long straight"
+kind = "straight"
 confirmed = false
 
 [0x08]
 name = "Big curve left"
+kind = "curve"
 confirmed = false
 
 [0x09]
 name = "Big curve right"
+kind = "curve"
 confirmed = false
 
 # HybridX saw this one somewhere other than start/finish on a real track.
 [0x0A]
 name = "Narrow"
+kind = "curve"
 confirmed = false
 
 [0x0B]
 name = "Small curve left"
+kind = "curve"
 confirmed = false
 
 [0x0C]
 name = "Small curve right"
+kind = "curve"
 confirmed = false
