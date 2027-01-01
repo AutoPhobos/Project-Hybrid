@@ -16,6 +16,7 @@ def test_shipped_config_matches_the_defaults():
         ("throttle_cap = 20.5", "positive number"),
         ("throttle_cap = true", "positive number"),
         ("no_tile_seconds = nan", "positive"),
+        ("learn_throttle = 50", "learn_throttle_max"),
         ("throtle_cap = 40", "unknown setting throtle_cap"),
     ],
 )
