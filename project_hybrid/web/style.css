@@ -1,120 +1,164 @@
 :root {
-  --floor: #d3dee3;
-  --paper: #eef3f5;
-  --asphalt: #3c464e;
-  --ink: #14242d;
-  --muted: #465a65;
-  --kerb: #c8202f;
-  --flag: #ffc61a;
+  --page: #eff1f3;
+  --panel: #fff;
+  --ink: #15181c;
+  --muted: #56606a;
+  --line: #d8dce0;
+  --field: #bcc3c9;
+  --tray: #e6e9ec;
+  --stop: #b9141f;
+  --go: #14693a;
+  --floor: #8f9499;
   /* Bahnschrift is the road sign typeface that comes with Windows. */
   font-family: Bahnschrift, "DIN Alternate", "Segoe UI", sans-serif;
-  font-size: 17px;
+  font-size: 16px;
   line-height: 1.45;
+  font-variant-numeric: tabular-nums;
   color: var(--ink);
-  background: var(--floor);
+  background: var(--page);
 }
 * { box-sizing: border-box; }
-body { margin: 0 auto; max-width: 1400px; padding: 1rem 1.5rem 2rem; }
-h1, h2, p, ol, ul { margin: 0; }
-h1 { font-size: 1.5rem; font-weight: 700; font-stretch: 75%; }
-h2 { font-size: 1.15rem; font-weight: 600; margin-bottom: .4rem; }
+body { margin: 0; }
+h1, h2, p, ol, ul, dl, dd { margin: 0; }
+ol, ul { list-style: none; padding: 0; }
+h1 { font-size: 1.4rem; font-weight: 700; line-height: 1.2; }
+h2 { font-size: 1.2rem; font-weight: 600; line-height: 1.3; }
 [hidden] { display: none !important; }
 .hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 
-header { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem 1.5rem; }
-#source, #mode { display: flex; gap: 1rem; border: 0; margin: 0; padding: 0; }
-#source:disabled, #mode:disabled { color: var(--muted); }
-#connect { margin-left: auto; }
+button, select, input[type=number] { font: inherit; color: inherit; min-height: 2.75rem; border: 1px solid var(--field); border-radius: 6px; background: var(--panel); }
+button { font-weight: 600; cursor: pointer; padding: 0 1rem; }
+button:disabled { cursor: default; color: #69737c; background: var(--tray); border-color: var(--tray); }
+select { min-width: 9.5rem; padding: 0 .6rem; }
+input[type=range] { width: 100%; height: 2rem; margin: 0; accent-color: var(--ink); }
+input[type=checkbox] { width: 1.25rem; height: 1.25rem; margin: 0; accent-color: var(--ink); flex: none; }
+:focus-visible { outline: 3px solid #1c62c9; outline-offset: 2px; }
 
-button { font: inherit; color: inherit; border: 0; cursor: pointer; }
-button:disabled { cursor: default; opacity: .45; }
-:focus-visible { outline: 3px solid var(--ink); outline-offset: 3px; }
-select { font: inherit; color: inherit; background: var(--paper); border: 0; border-radius: .3rem; padding: .25rem .4rem; }
-#battle-laps { width: 4rem; font: inherit; color: inherit; background: var(--paper); border: 0; border-radius: .3rem; padding: .25rem .4rem; }
-#laps-label[hidden] { display: none; }
-#sections button { margin-right: 1.5rem; }
-header label { display: inline-flex; align-items: center; gap: .5rem; }
-#cap { width: 9rem; accent-color: var(--ink); }
-#line-steer { width: 6rem; accent-color: var(--ink); }
-#line-steer-label[hidden] { display: none; }
-#cap-value, #line-steer-value { min-width: 2.2rem; font-variant-numeric: tabular-nums; }
-.together { display: inline-flex; flex-wrap: wrap; gap: inherit; }
-.quiet { background: none; padding: .3rem 0; text-decoration: underline; text-underline-offset: .2em; }
+/* One of several: modes, real or simulated, views */
+.choice { display: flex; flex-wrap: wrap; gap: 2px; margin: 0; padding: 3px; border: 0; border-radius: 8px; background: var(--tray); min-width: 0; }
+.choice label, .choice button { display: grid; place-items: center; min-height: 2.75rem; padding: 0 1rem; border: 0; border-radius: 5px; background: none; font-weight: 600; cursor: pointer; }
+.choice input { position: absolute; opacity: 0; pointer-events: none; }
+.choice label:has(:checked), .choice [aria-pressed=true] { background: var(--ink); color: #fff; }
+.choice label:has(:focus-visible) { outline: 3px solid #1c62c9; outline-offset: 2px; }
+.choice:disabled label { cursor: default; color: #69737c; }
+.choice:disabled label:has(:checked) { background: #59636c; color: #fff; }
 
-main { display: grid; grid-template-columns: minmax(0, 1fr) 20rem; gap: 1rem 2.5rem; margin-top: .5rem; }
+header { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem 1.2rem; padding: .6rem max(1.5rem, calc(50vw - 46rem)); background: var(--panel); border-bottom: 1px solid var(--line); }
+#source { margin-left: auto; }
+main { max-width: 95rem; margin: 0 auto; padding: 1rem 1.5rem 2rem; }
 
-#circuit { align-self: start; }
-#circuit svg { display: block; width: 100%; }
-#road path { fill: none; }
-.verge { stroke: var(--paper); stroke-linejoin: round; }
-.kerb { stroke: var(--kerb); }
-.asphalt { stroke: var(--asphalt); stroke-linejoin: round; }
-.plan { stroke: var(--flag); stroke-width: 4; stroke-linejoin: round; }
-.joint { stroke: var(--paper); stroke-width: 1.5; opacity: .55; }
+/* ---- The track ---- */
+#circuit { position: relative; height: clamp(17rem, calc(100vh - 12.5rem), 44rem); border-radius: 8px 8px 0 0; overflow: hidden; background: var(--floor); }
+#scene { position: absolute; inset: 0; display: block; width: 100%; height: 100%; touch-action: none; cursor: grab; }
+#scene:active { cursor: grabbing; }
+.tag { position: absolute; right: .9rem; top: .9rem; padding: .35rem .75rem; border-radius: 6px; background: rgb(255 255 255 / .94); font-size: .95rem; }
+#tools { position: absolute; left: .9rem; right: .9rem; bottom: .9rem; display: flex; flex-wrap: wrap; align-items: flex-end; gap: .5rem; pointer-events: none; }
+#tools .choice { background: rgb(255 255 255 / .94); pointer-events: auto; }
+#zoom { margin-left: auto; }
+#zoom button { width: 2.75rem; padding: 0; }
+#zoom svg { width: 20px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+
+/* ---- Start, Stop and what happens. Stop must never move, and stays in sight while you scroll. ---- */
+#panel { position: sticky; top: 0; bottom: 0; z-index: 1; display: flex; align-items: flex-start; gap: 1rem 1.75rem; min-height: 6rem; padding: 1rem 1.25rem; background: var(--panel); border: 1px solid var(--line); border-top: 0; border-radius: 0 0 8px 8px; }
+#controls { display: flex; gap: .6rem; flex: none; }
+#controls button { width: 8.25rem; height: 3.9rem; font-size: 1.3rem; font-weight: 700; border: 0; }
+#start:not(:disabled) { background: var(--go); color: #fff; }
+#stop:not(:disabled) { background: var(--stop); color: #fff; }
+#message { flex: 1 1 14rem; min-width: 0; }
+#status { font-size: 1.2rem; font-weight: 600; line-height: 1.3; text-wrap: balance; }
+#hint { color: var(--muted); }
+#times { display: flex; gap: 1.6rem; flex: none; }
+#times dt { color: var(--muted); }
+#times dd { min-width: 4.4rem; font-size: 1.85rem; font-weight: 600; line-height: 1.15; }
+/* Start lights: one goes out every second, and then it is "go". */
+#lights { display: flex; gap: .5rem; flex: none; background: var(--ink); padding: .6rem .75rem; border-radius: 8px; }
+#lights i { width: 1.9rem; height: 1.9rem; border-radius: 50%; background: #3d444b; }
+#lights i.on { background: #ff2a35; }
+#standings { flex: none; display: grid; gap: .25rem; }
+#standings li { display: flex; align-items: center; gap: .5rem; min-width: 9rem; }
+.number { width: 1.7rem; height: 1.7rem; border-radius: 50%; display: grid; place-items: center; font-weight: 700; flex: none; box-shadow: inset 0 0 0 1px rgb(0 0 0 / .25); }
+
+/* ---- Everything else ---- */
+#columns { display: grid; grid-template-columns: minmax(20rem, 1fr) minmax(0, 1.65fr) minmax(16rem, .8fr); gap: 1.1rem; margin-top: 1.1rem; align-items: start; }
+#columns > div { display: grid; gap: 1.1rem; min-width: 0; }
+#columns section { display: grid; gap: .6rem; align-content: start; min-width: 0; padding: 1.1rem 1.25rem; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; }
+#columns p { color: var(--muted); }
+#columns section > label, #line-choice label { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 1rem; min-height: 2.75rem; }
+#columns label output { font-weight: 600; }
+#columns label.tick { justify-content: flex-start; gap: .7rem; }
+#line-choice { display: grid; gap: .6rem; }
+td:last-child { white-space: nowrap; }
+#battle-laps { width: 5.5rem; padding: 0 .6rem; }
+.title { display: flex; align-items: center; justify-content: space-between; min-height: 2.75rem; }
+.buttons { display: flex; flex-wrap: wrap; gap: .6rem; }
+
+#cars li { display: grid; grid-template-columns: auto 7rem minmax(0, 1fr); align-items: center; gap: .1rem .8rem; padding: .6rem 0; }
+#cars li + li { border-top: 1px solid var(--line); }
+#cars img { display: block; width: 7rem; height: 3.5rem; object-fit: contain; }
+#cars .plate { display: grid; justify-items: center; }
+#cars .name { min-height: 0; padding: 0; border: 0; background: none; text-align: left; overflow-wrap: anywhere; display: flex; align-items: center; gap: .5rem; }
+#cars .name:hover { text-decoration: underline; }
+#cars .shown .name { text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: .2em; }
+#cars small { display: block; font-size: .95rem; color: var(--muted); }
+#cars .test { margin-top: .4rem; padding: .35rem .7rem; line-height: 1.25; }
+#cars .title { min-height: 0; }
+
+#laps { max-height: 15rem; overflow: auto; }
+#laps li { display: flex; gap: 1rem; padding: .3rem .4rem .3rem 0; }
+#laps li + li { border-top: 1px solid var(--tray); }
+#laps span { flex: 1; }
+#laps .best { font-weight: 700; }
+#laps .best span::after { content: " (best)"; }
+#events, #tiles { max-height: 11.5rem; overflow: auto; }
+#events li, #tiles li { padding: .15rem 0; overflow-wrap: anywhere; }
+#log-file { overflow-wrap: anywhere; }
+
+#sections { display: grid; gap: .8rem; min-width: 0; }
+.scroll { overflow-x: auto; }
+table { width: 100%; border-collapse: collapse; }
+th, td { text-align: left; padding: .5rem .5rem; border-bottom: 1px solid var(--tray); }
+thead th { font-weight: 400; color: var(--muted); border-color: var(--field); white-space: nowrap; }
+tbody th { font-weight: 500; }
+tr.here { background: #fff0c2; }
+.throttle { display: flex; align-items: center; gap: .6rem; }
+.throttle b { min-width: 1.9rem; font-weight: 600; }
+.bar { position: relative; flex: 1; min-width: 4rem; height: .5rem; border-radius: 2px; background: var(--tray); }
+.bar i { position: absolute; inset: 0 auto 0 0; border-radius: 2px; background: #3a4149; }
+.bar u { position: absolute; top: -4px; bottom: -4px; width: 2px; background: var(--stop); }
+
+/* ---- The flat drawing, only without 3D ---- */
+#drawing { display: block; width: 100%; height: 100%; }
+#drawing path { fill: none; }
+.verge { stroke: #e9ebec; stroke-linejoin: round; }
+.kerb { stroke: var(--stop); }
+.asphalt { stroke: #33383d; stroke-linejoin: round; }
+.plan { stroke: #ffc21a; stroke-width: 4; stroke-linejoin: round; }
+.no-plan .plan { display: none; }
+.joint { stroke: #e9ebec; stroke-width: 1.5; opacity: .55; }
 .line { stroke: #fff; stroke-width: 8; }
 .arrow { stroke: #fff; stroke-width: 4; stroke-linecap: round; stroke-linejoin: round; }
 .marker { transition: transform .1s linear; }
-.marker circle { stroke: var(--ink); stroke-width: 3; }
-.marker text { font-size: 20px; font-weight: 700; text-anchor: middle; dominant-baseline: central; fill: var(--ink); }
+.marker circle { stroke: #fff; stroke-width: 3; }
+.marker text { font-size: 20px; font-weight: 700; text-anchor: middle; dominant-baseline: central; fill: var(--ink); stroke: #fff; stroke-width: 3px; paint-order: stroke; }
 
-/* The buttons stay where they are, whatever the text beside them does: Stop must never move. */
-#panel { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: .2rem 1.5rem; min-height: 7.5rem; }
-#controls, #hint { grid-column: 1; }
-#message { grid-column: 2; grid-row: 1 / 3; }
-#message { display: flex; flex-direction: column; align-items: flex-start; }
-#status { font-size: 1.25rem; text-wrap: balance; }
-#clock { font-size: 3.5rem; font-weight: 700; font-stretch: 75%; line-height: 1; font-variant-numeric: tabular-nums; }
-#clock:empty { display: none; }
-/* Start lights: one goes out every second, and then it is "go". */
-#lights { display: flex; gap: .6rem; background: var(--ink); padding: .5rem .7rem; border-radius: .6rem; margin-bottom: .5rem; }
-#lights i { width: 2rem; height: 2rem; border-radius: 50%; background: var(--asphalt); }
-#lights i.on { background: var(--kerb); }
-#standings { list-style: none; padding: 0; display: flex; flex-wrap: wrap; gap: .3rem 1.5rem; font-variant-numeric: tabular-nums; }
-#standings li { display: flex; align-items: center; gap: .5rem; font-size: 1.15rem; }
-.number { width: 1.7rem; height: 1.7rem; border-radius: 50%; border: 2px solid var(--ink); display: grid; place-items: center; font-weight: 700; flex: none; }
-#controls { display: flex; gap: 1rem; }
-#controls button { min-width: 8.5rem; padding: .7rem 1.5rem; font-size: 1.6rem; font-weight: 700; border-radius: .5rem; }
-#start { background: var(--flag); }
-#stop { background: var(--kerb); color: #fff; }
-#hint, #legend { color: var(--muted); }
-#hint { align-self: start; }
-
-#cars { list-style: none; padding: 0; }
-#cars li { display: grid; grid-template-columns: auto auto 1fr; align-items: center; gap: 0 .6rem; padding: .35rem 0; }
-#cars input { width: 1.2rem; height: 1.2rem; margin: 0; }
-#cars button { background: none; padding: 0; text-align: left; overflow-wrap: anywhere; }
-#cars button:hover { text-decoration: underline; }
-#cars .shown button { font-weight: 700; }
-#cars small { grid-column: 3; font-size: .9rem; color: var(--muted); }
-#cars .test { grid-column: 3; justify-self: start; text-decoration: underline; text-underline-offset: .2em; }
-#cars .shown .test { font-weight: 400; }
-#grid-hint, #hotlap-hint { margin: .4rem 0; }
-
-aside { display: flex; flex-direction: column; gap: 1.5rem; }
-aside p, #sections p { color: var(--muted); }
-#laps { list-style: none; padding: 0; max-height: 15rem; overflow: auto; font-variant-numeric: tabular-nums; }
-#laps li { display: flex; gap: 1rem; font-size: 1.1rem; padding-right: .5rem; }
-#laps span { color: var(--muted); min-width: 4rem; }
-#laps .best { font-weight: 700; }
-#laps .best::after { content: "best"; background: var(--flag); padding: 0 .4rem; border-radius: .25rem; }
-#events, #tiles { list-style: none; padding: 0; max-height: 11.5rem; overflow: auto; }
-#events li, #tiles li { padding: .15rem 0; overflow-wrap: anywhere; }
-#log-file { margin-top: .4rem; }
-
-#sections { grid-column: 1 / -1; }
-.scroll { overflow-x: auto; }
-table { border-collapse: collapse; margin: .6rem 0; font-variant-numeric: tabular-nums; }
-th, td { text-align: left; padding: .3rem 1.5rem .3rem 0; white-space: nowrap; }
-th { font-weight: 600; }
-tr.here td { background: var(--flag); }
-
-@media (max-width: 950px) {
-  main { grid-template-columns: minmax(0, 1fr); }
-  #connect { margin-left: 0; }
+@media (max-width: 1180px) {
+  #columns { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  #learned { grid-column: 1 / -1; grid-row: 2; }
+  /* The text can need more lines here, so Start and Stop get a bar of their own. */
+  body { padding-bottom: 5.5rem; }
+  #panel { position: static; flex-wrap: wrap; }
+  #controls { position: fixed; z-index: 1; left: 0; right: 0; bottom: 0; padding: .75rem 1.5rem; background: var(--panel); border-top: 1px solid var(--field); }
+  #controls button { flex: 1; }
 }
-@media (max-width: 650px) {
-  body { padding: 1rem; }
-  #panel { grid-template-columns: minmax(0, 1fr); align-content: start; min-height: 13rem; }
-  #message { grid-column: 1; grid-row: 3; }
+@media (max-width: 700px) {
+  main { padding: .75rem .75rem 2rem; }
+  header { padding: .6rem .75rem; }
+  #source { margin-left: 0; }
+  #circuit { height: 60vh; }
+  #columns { grid-template-columns: minmax(0, 1fr); }
+  #learned { grid-row: auto; }
+  #controls { padding: .75rem; }
+  #tools { left: .5rem; right: .5rem; bottom: .5rem; }
+  #tools button { padding: 0 .45rem; font-size: .9rem; }
 }
 @media (prefers-reduced-motion: reduce) { .marker { transition: none; } }
