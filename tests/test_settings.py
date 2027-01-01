@@ -27,6 +27,12 @@ def test_mistakes_are_explained(tmp_path, text, message):
         load_settings(path)
 
 
+def test_old_config_file_still_works(tmp_path):
+    path = tmp_path / "settings.toml"
+    path.write_text("brake_share = 0.4\nthrottle_cap = 50", encoding="utf-8")
+    assert load_settings(path).throttle_cap == 50
+
+
 def test_training_modes():
     modes = load_training()
     assert list(modes) == ["careful", "normal", "fast"]

@@ -107,16 +107,25 @@ class Locator:
         return self._candidates == []
 
 
+FIRST_BRAKE_MARGIN = 2.0  # careful, until the car has shown that it can brake later
+LOWEST_BRAKE_MARGIN = 1.5
+
+
 @dataclass
 class Section:
     tile: int
     duration: float  # seconds at learn_throttle
     pieces: int  # ESTIMATE of how many identical pieces this is, from the timing
     speed: int  # throttle for this section in race mode
-    measured_duration: float  # seconds it took the last time ...
-    measured_throttle: int  # ... and the throttle it was driven with
+    length: float  # throttle x seconds, measured on the last pass, see racer.py
+    seconds: float  # how long the last pass took
     limit: int | None = None  # the car left the track here: never faster than this again
-    clean: int | None = None  # the highest speed that was part of a clean lap
+    clean: int | None = None  # the highest speed that it was passed with cleanly
+    passes: int = 0  # clean passes at the current limit
+    too_fast: int | None = None  # the throttle with which the car left the track here
+    # Braking for the next section starts this many times earlier than calculated.
+    brake_margin: float = FIRST_BRAKE_MARGIN
+    brake_minimum: float = LOWEST_BRAKE_MARGIN  # lower than this was too late
 
 
 @dataclass
@@ -125,6 +134,7 @@ class TrackMap:
     learn_throttle: int
     file_name: str
     best_lap: float | None = None  # seconds
+    version: int = 2  # 1: limits of straights can't be trusted, see Driver._race
 
     @classmethod
     def from_laps(cls, a: Lap, b: Lap, learn_throttle: int) -> "TrackMap":
@@ -136,8 +146,8 @@ class TrackMap:
                 duration=round(duration, 3),
                 pieces=max(1, round(duration / one_piece)),
                 speed=learn_throttle,
-                measured_duration=round(duration, 3),
-                measured_throttle=learn_throttle,
+                length=round(duration * learn_throttle, 2),
+                seconds=round(duration, 3),
             )
             for tile, duration in zip(a.tiles, durations)
         ]
@@ -201,8 +211,15 @@ class TrackStore:
         for changed, path in dated:
             try:
                 data = json.loads(path.read_text(encoding="utf-8"))
+                version = data.get("version", 1)
+                if version < 2:
+                    for section in data["sections"]:
+                        section["seconds"] = section.pop("measured_duration")
+                        measured = section["seconds"] * section.pop("measured_throttle")
+                        # The lower one is safer: the car brakes too early instead of too late.
+                        section["length"] = min(measured, section["duration"] * data["learn_throttle"])
                 sections = [Section(**section) for section in data["sections"]]
-                track = TrackMap(sections, data["learn_throttle"], path.name, data["best_lap"])
+                track = TrackMap(sections, data["learn_throttle"], path.name, data["best_lap"], version)
             except (ValueError, TypeError, KeyError):
                 continue  # damaged, or from another version: the track gets learned again
             yield changed, track
@@ -211,6 +228,7 @@ class TrackStore:
         for section in track.sections:
             speed = (section.clean or section.speed) - OTHER_CAR_MARGIN
             section.speed = max(speed, self._slowest)
-            section.limit = section.clean = None
+            section.limit = section.clean = section.too_fast = None
+            section.passes = 0
         track.best_lap = None
         return track

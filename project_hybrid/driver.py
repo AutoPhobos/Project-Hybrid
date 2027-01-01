@@ -10,12 +10,23 @@ from project_hybrid.optimiser import Optimiser
 from project_hybrid.racer import Racer
 from project_hybrid.safety import Problem
 from project_hybrid.settings import Settings
-from project_hybrid.tiles import TileType, describe_tile, is_straight
-from project_hybrid.trackmap import Lap, LapRecorder, Locator, TrackMap, TrackStore, same_layout
+from project_hybrid.tiles import TileType, is_straight
+from project_hybrid.trackmap import (
+    FIRST_BRAKE_MARGIN,
+    LOWEST_BRAKE_MARGIN,
+    Lap,
+    LapRecorder,
+    Locator,
+    TrackMap,
+    TrackStore,
+    same_layout,
+)
 
 MAX_LEARNING_LAPS = 10
-NEAR_END = 0.75  # from this share of a section on, leaving the track may be due to the next one
-MAX_RACE_DIFFERENCE = 0.3  # like MAX_DIFFERENCE in trackmap.py, but times vary more in a race
+MAX_MISREAD = 2  # so many tiles per lap may not fit the map ...
+MAX_MISREAD_SHARE = 0.25  # ... or this share of the sections
+MAX_LOCATE_FAILURES = 3
+MAX_RACE_DIFFERENCE = 0.4  # like MAX_DIFFERENCE in trackmap.py, but less exact in a race
 MAX_WRONG_LAPS = 2  # race laps in a row that do not fit the map, before learning again
 
 # Cars that don't know their place can't avoid each other.
@@ -68,8 +79,9 @@ class Driver:
         self._learn_throttle: int | None = None  # fixed once the car moves
         self._laps: list[Lap] = []
         self._wrong_laps = 0
-        self._held_up = False  # another car was in the way in this lap
-        self._improving = True  # False once every section is at its maximum
+        self._last_misread: set[tuple[int, int]] = set()  # in the lap before
+        self._locate_failures = 0
+        self._cap_hint_given = False
 
     def on_tile(self, tile: int | None, now: float) -> None:
         """Call for every notification."""
@@ -78,14 +90,16 @@ class Driver:
         if tile is None:
             return
         if self.racer:
-            self.racer.last_seen = now
+            self.racer.seen(now)
         if tile == self._tile:
             return
         if self._tile is not None and self._learn_throttle is None:
             self._learn_throttle = self._rising_throttle(now)  # the car moves, so this is enough
         self._tile = tile
         if self.racer:
-            self.racer.on_tile(tile, now)
+            passed = self.racer.on_tile(tile, now)
+            if passed is not None:
+                self._optimiser.passed(passed)
             if self.racer.lost and not self._confirmed:
                 self._recorder.discard()  # a part of this lap was fast, so its times are useless
                 self._learn_again("This is another track, learning it")
@@ -98,7 +112,10 @@ class Driver:
             self._event("Start/finish found, learning the track")
         if lap:
             self.lap_times.append(lap.time)
-            self._event(f"Lap {len(self.lap_times)}: {lap.time:.2f} s, {len(lap.tiles)} sections")
+            text = f"Lap {len(self.lap_times)}: {lap.time:.2f} s"
+            if self.racer and self.racer.misread:
+                text += f", tiles that did not fit: {len(self.racer.misread)}"
+            self._event(text)
             if self.racer:
                 self._race_lap(lap)
             else:
@@ -106,7 +123,7 @@ class Driver:
 
     def throttle(self, now: float) -> int:
         if self.racer:
-            return self.racer.throttle(now)
+            return self.racer.throttle()
         if self._learn_throttle is not None:
             return self._learn_throttle
         return self._rising_throttle(now)
@@ -115,12 +132,19 @@ class Driver:
         """Seconds since the car last crossed the line."""
         return now - self._recorder.line_crossed_at if self._recorder.lap_started else None
 
+    def save(self) -> None:
+        """Speeds change during the lap, so the last ones are not in the file yet."""
+        if self.racer:
+            self._store.save(self.track)
+
     def reset_speeds(self) -> None:
         """Forget all limits of this track and start again with the first race speeds."""
         for section in self.track.sections:
-            section.limit = section.clean = None
-            section.measured_duration = section.duration
-            section.measured_throttle = self.track.learn_throttle
+            section.limit = section.clean = section.too_fast = None
+            section.passes = 0
+            section.brake_margin, section.brake_minimum = FIRST_BRAKE_MARGIN, LOWEST_BRAKE_MARGIN
+            section.length = section.duration * self.track.learn_throttle
+            section.seconds = section.duration
         self._set_first_speeds(self.track)
         self._store.save(self.track)
 
@@ -135,18 +159,14 @@ class Driver:
         # Before the race starts there is nothing to lower here. The controller does that.
         if not self.racer or self.racer.lost:
             return
-        near_end = self.racer.progress(self.racer.last_seen) > NEAR_END
-        for number in self._optimiser.left_track(self.racer.index, near_end):
-            section = self.track.sections[number]
-            self._event(f"Section {number + 1} ({describe_tile(section.tile, self._tiles)}) "
-                        f"gets throttle {section.limit} at most from now on")
+        for change in self._optimiser.left_track(self.racer.index, self.racer.progress_seen()):
+            self._event(change)
         self._store.save(self.track)
 
     def sent(self, throttle: int, wanted: int, now: float) -> None:
         """Call with every command: what the car got, and what throttle() had asked for."""
         if self.racer:
             self.racer.sent(throttle, wanted, now)
-            self._held_up = self._held_up or throttle < wanted
 
     def _rising_throttle(self, now: float) -> int:
         steps = max(0, int((now - self._started - RISE_DELAY) / RISE_SECONDS))
@@ -181,31 +201,51 @@ class Driver:
             self._race(self._known_track, now, f"Known track, the car is in section {index + 1}", index)
             self._confirmed = False
         elif self._locator.failed:
-            self._learn_again("This is another track, learning it")
+            # One misread tile is enough for this, so try again before giving up.
+            self._locate_failures += 1
+            if self._locate_failures >= MAX_LOCATE_FAILURES:
+                self._learn_again("This is another track, learning it")
+            else:
+                self._locator = Locator(self._known_track.as_lap().tiles)
+                self._locator.on_tile(tile)
 
     def _race(self, track: TrackMap, now: float, text: str, index: int = 0) -> None:
         self._event(f"{text}. Race mode starts")
         self.mode = "racing"
         self.track = track
+        if track.version < 2:
+            # Older versions blamed straights for the curve behind them.
+            for section in track.sections:
+                if is_straight(section.tile, self._tiles):
+                    section.limit = section.clean = None
+            track.version = 2
         self.racer = Racer(track, self.settings, now, index)
         self._optimiser = Optimiser(track, self.settings, self._tiles, self._slowest)
         self._wrong_laps = 0
+        self._last_misread = set()
         self._confirmed = True
 
     def _race_lap(self, lap: Lap) -> None:
-        if lap.tiles == self.track.as_lap().tiles and (self._confirmed or self._timing_fits(lap)):
+        allowed = max(MAX_MISREAD, len(self.track.sections) * MAX_MISREAD_SHARE)
+        misread = self.racer.misread
+        fits = self.racer.lap_fits and len(misread) <= allowed
+        if fits and not self._confirmed and not misread:
+            fits = self._timing_fits()
+        # Misreading happens at random. The same strange tile at the same place in two laps
+        # means that the track looks different there.
+        if self._last_misread & set(misread):
+            fits = False
+        self._last_misread = set(misread)
+        self.racer.start_lap()
+        if fits:
             self._wrong_laps = 0
             self._confirmed = True
             if self.track.best_lap is None or lap.time < self.track.best_lap:
                 self.track.best_lap = round(lap.time, 3)
-            if self._held_up:  # the car did not show that it can go this fast
-                self._held_up = False
-                self._store.save(self.track)
-                return
-            raised = self._optimiser.clean_lap()
-            if self._improving and not raised:
-                self._event("All sections are at their maximum")
-            self._improving = raised
+            if not self._cap_hint_given and self._optimiser.straights_at_cap():
+                self._cap_hint_given = True
+                self._event(f"The straights are at the top throttle of {self.settings.throttle_cap}. "
+                            "Move the slider up if you want more")
             self._store.save(self.track)
             return
         self._wrong_laps += 1
@@ -213,13 +253,18 @@ class Driver:
         if self._wrong_laps >= MAX_WRONG_LAPS or not self._confirmed:
             self._learn_again("The track has changed, learning it again")
 
-    def _timing_fits(self, lap: Lap) -> bool:
+    def _timing_fits(self) -> bool:
         """One more straight in a row of straights does not change the tile order, only the times."""
-        if self.racer.was_held_up:
+        expected, measured = self.racer.expected, self.racer.measured
+        if self.racer.was_held_up or len(expected) < len(self.track.sections) / 2:
             return True  # can't tell
-        expected = Lap(lap.tiles, tuple(self.racer.expected))
-        measured = Lap(lap.tiles, tuple(self.racer.measured))
-        return same_layout(measured, expected, MAX_RACE_DIFFERENCE)
+        same_tiles = (0,) * len(expected)
+        # same_layout() expects seconds, so this is the time at the learning throttle.
+        a, b = (
+            Lap(same_tiles, tuple(length / self.track.learn_throttle for length in lengths))
+            for lengths in (measured, expected)
+        )
+        return same_layout(a, b, MAX_RACE_DIFFERENCE)
 
     def _learn_again(self, text: str) -> None:
         self._event(text)

@@ -24,7 +24,7 @@ class Settings:
     learn_throttle: int = 20
     learn_throttle_max: int = 30
     race_straight_extra: int = 6
-    brake_share: float = 0.4
+    response_seconds: float = 0.25  # how slowly the car follows the throttle, a guess
     straight_step: int = 2
     curve_step: int = 1
     step_back: int = 3
@@ -39,8 +39,6 @@ class Settings:
                 raise ValueError(f"{field.name} must be a positive number, not {value!r}")
         if self.throttle_cap > MAX_THROTTLE:
             raise ValueError(f"throttle_cap must be at most {MAX_THROTTLE}")
-        if self.brake_share >= 1:
-            raise ValueError("brake_share must be below 1")
         if not self.learn_throttle <= self.learn_throttle_max <= self.throttle_cap:
             raise ValueError("learn_throttle <= learn_throttle_max <= throttle_cap must be true")
 
@@ -48,6 +46,7 @@ class Settings:
 def load_settings(path: Path = DEFAULT_PATH) -> Settings:
     with open(path, "rb") as file:
         values = tomllib.load(file)
+    values.pop("brake_share", None)  # from older versions, the car learns its braking points now
     unknown = values.keys() - {field.name for field in fields(Settings)}
     if unknown:
         raise ValueError(f"{path}: unknown setting {', '.join(sorted(unknown))}")
