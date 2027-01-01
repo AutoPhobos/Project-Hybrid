@@ -23,8 +23,7 @@ def report(lines: list[str]) -> str:
     for line in lines:
         entry = json.loads(line)
         if "event" in entry:
-            if not entry["event"].startswith("Tile:"):  # the packets show the tiles already
-                rows.append((entry["t"], f"{entry['t']:8.2f} s           * {entry['event']}"))
+            rows.append((entry["t"], f"{entry['t']:8.2f} s           * {entry['event']}"))
             continue
         data = bytes.fromhex(entry["raw"])
         packets.append((entry["t"], data))

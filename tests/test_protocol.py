@@ -74,3 +74,8 @@ def test_parse_no_tile():
 def test_parse_rejects_short_notification():
     with pytest.raises(ValueError, match="too short"):
         parse_notification(bytes(12))
+
+
+@pytest.mark.parametrize(("raw", "percent"), [(0, 0), (138, 0), (155, 100), (255, 100)])
+def test_battery_percent_like_protocol_js(raw, percent):
+    assert protocol.battery_percent(raw) == percent

@@ -35,6 +35,7 @@ class LapRecorder:
     def __init__(self):
         self._tile: int | None = None  # the section the car is in
         self._since = 0.0
+        self.line_crossed_at = 0.0
         self._tiles: list[int] = []
         self._durations: list[float] = []
         self.lap_started = False  # False until the car has crossed the line once
@@ -52,6 +53,7 @@ class LapRecorder:
             return None
         lap = Lap(tuple(self._tiles), tuple(self._durations)) if self.lap_started else None
         self.lap_started = True
+        self.line_crossed_at = now
         self._tiles, self._durations = [], []
         return lap
 

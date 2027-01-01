@@ -12,7 +12,7 @@ from project_hybrid import protocol
 from project_hybrid.driver import Driver
 from project_hybrid.safety import Watchdog
 from project_hybrid.settings import Settings
-from project_hybrid.tiles import TileType, describe_tile
+from project_hybrid.tiles import TileType, describe_tile, is_straight
 from project_hybrid.trackmap import TrackStore
 
 
@@ -33,7 +33,9 @@ class Controller:
         self.driving = False
         self.driver: Driver | None = None  # stays after a stop, so the dashboard can show the result
         self.throttle = 0  # what the last command contained
+        self.stop_reason: str | None = None
         self.events = deque(maxlen=50)  # newest last
+        self.recent_tiles = deque(maxlen=12)  # newest last
         self._clock = clock
         self._on_event = on_event
         self._watchdog: Watchdog | None = None
@@ -43,6 +45,14 @@ class Controller:
     @property
     def has_telemetry(self) -> bool:
         return self._clock() - self._telemetry_time <= self.settings.no_telemetry_seconds
+
+    def use_store(self, store: TrackStore) -> None:
+        """Switch between the real and the simulated car: forget everything about the other one."""
+        self.store = store
+        self.driver = None
+        self._telemetry = None
+        self._telemetry_time = float("-inf")
+        self.recent_tiles.clear()
 
     def start(self) -> None:
         if self.driving:
@@ -58,7 +68,14 @@ class Controller:
     def stop(self, reason: str) -> None:
         self.driving = False
         self.throttle = 0
+        self.stop_reason = reason
         self.event(f"Stopped: {reason}")
+
+    def reset_speeds(self) -> None:
+        if self.driving or not self.driver or not self.driver.track:
+            return
+        self.driver.reset_speeds()
+        self.event("Speeds and limits of this track are reset")
 
     def next_command(self) -> bytes:
         """The frame to send now. Never raises: on any error the car stops."""
@@ -87,7 +104,7 @@ class Controller:
             return
         now = self._clock()
         if self._telemetry is None or telemetry.tile != self._telemetry.tile:
-            self.event(f"Tile: {describe_tile(telemetry.tile, self.tiles)}")
+            self.recent_tiles.append(describe_tile(telemetry.tile, self.tiles))
         self._telemetry = telemetry
         self._telemetry_time = now
         if not self.driving:
@@ -112,19 +129,38 @@ class Controller:
         return {
             "driving": self.driving,
             "mode": driver.mode if driver and self.driving else None,
+            "stop_reason": None if self.driving else self.stop_reason,
             "throttle": self.throttle,
+            "throttle_cap": self.settings.throttle_cap,
             "battery_raw": telemetry.battery_raw if telemetry else None,
+            "battery_percent": protocol.battery_percent(telemetry.battery_raw) if telemetry else None,
             "tile": describe_tile(telemetry.tile, self.tiles) if telemetry else None,
-            "raw": telemetry.raw.hex(" ") if telemetry else None,
+            "recent_tiles": list(self.recent_tiles),
             "lap_times": driver.lap_times if driver else [],
+            "running_lap": driver.running_lap(self._clock()) if driver and self.driving else None,
             "track": self._track(),
             "events": list(self.events),
         }
 
-    def _track(self) -> list[dict] | None:
-        if not self.driver or not self.driver.track:
+    def _track(self) -> dict | None:
+        driver = self.driver
+        if not driver or not driver.track:
             return None
-        return [
-            {"tile": describe_tile(s.tile, self.tiles), "duration": s.duration, "pieces": s.pieces, "speed": s.speed, "limit": s.limit}
-            for s in self.driver.track.sections
-        ]
+        racer = driver.racer
+        return {
+            "best_lap": driver.track.best_lap,
+            # Where the car is. Unknown while it is stopped or does not match the map.
+            "index": racer.index if self.driving and not racer.lost else None,
+            "progress": round(racer.progress(self._clock()), 3),
+            "sections": [
+                {
+                    "tile": describe_tile(section.tile, self.tiles),
+                    "straight": is_straight(section.tile, self.tiles),
+                    "duration": section.duration,
+                    "pieces": section.pieces,
+                    "speed": section.speed,
+                    "limit": section.limit,
+                }
+                for section in driver.track.sections
+            ],
+        }
