@@ -10,7 +10,7 @@ from pathlib import Path
 
 from project_hybrid.server import HOST, CarServer
 from project_hybrid.session import Session
-from project_hybrid.settings import load_settings
+from project_hybrid.settings import load_settings, load_training
 from project_hybrid.tiles import load_tiles
 
 PROJECT_FOLDER = Path(__file__).parent.parent
@@ -27,6 +27,7 @@ def main() -> None:
     try:
         settings = load_settings()
         tiles = load_tiles()
+        load_training()
     except (OSError, ValueError) as error:  # also broken TOML
         sys.exit(f"Problem in the config: {error}")
 

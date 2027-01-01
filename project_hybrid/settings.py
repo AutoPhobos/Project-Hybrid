@@ -1,12 +1,15 @@
-"""Load config/settings.toml."""
+"""Load config/settings.toml and config/training.toml."""
 
 import tomllib
-from dataclasses import dataclass, fields
+from dataclasses import dataclass, fields, replace
 from pathlib import Path
 
 from project_hybrid.protocol import MAX_THROTTLE
 
-DEFAULT_PATH = Path(__file__).parent.parent / "config" / "settings.toml"
+CONFIG_FOLDER = Path(__file__).parent.parent / "config"
+DEFAULT_PATH = CONFIG_FOLDER / "settings.toml"
+TRAINING_PATH = CONFIG_FOLDER / "training.toml"
+DEFAULT_TRAINING = "normal"
 
 
 @dataclass(frozen=True)
@@ -50,4 +53,42 @@ def load_settings(path: Path = DEFAULT_PATH) -> Settings:
     try:
         return Settings(**values)
     except ValueError as error:
+        raise ValueError(f"{path}: {error}") from None
+
+
+@dataclass(frozen=True)
+class Training:
+    """How fast the car learns: changes some of the settings."""
+
+    learn_extra: int = 0
+    step_factor: int = 1
+
+    def __post_init__(self):
+        for field in fields(self):
+            value = getattr(self, field.name)
+            if type(value) is not int or value < 0:
+                raise ValueError(f"{field.name} must be a whole number, 0 or more, not {value!r}")
+        if self.step_factor < 1:
+            raise ValueError("step_factor must be at least 1")
+
+    def apply(self, settings: Settings) -> Settings:
+        cap = settings.throttle_cap
+        return replace(
+            settings,
+            learn_throttle=min(settings.learn_throttle + self.learn_extra, cap),
+            learn_throttle_max=min(settings.learn_throttle_max + self.learn_extra, cap),
+            straight_step=settings.straight_step * self.step_factor,
+            curve_step=settings.curve_step * self.step_factor,
+        )
+
+
+def load_training(path: Path = TRAINING_PATH) -> dict[str, Training]:
+    """The training modes by name, in the order of the file."""
+    with open(path, "rb") as file:
+        modes = tomllib.load(file)
+    if DEFAULT_TRAINING not in modes:
+        raise ValueError(f"{path}: the mode [{DEFAULT_TRAINING}] is missing")
+    try:
+        return {name: Training(**values) for name, values in modes.items()}
+    except (TypeError, ValueError) as error:
         raise ValueError(f"{path}: {error}") from None

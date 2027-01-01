@@ -1,0 +1,19 @@
+# How fast the car learns. Choose the mode in the dashboard.
+#
+# These values build on settings.toml:
+#   learn_extra   more throttle than learn_throttle in the learning laps
+#   step_factor   straight_step and curve_step are multiplied by this
+#
+# Faster training also means leaving the track more often. throttle_cap always applies.
+
+[careful]
+learn_extra = 0
+step_factor = 1
+
+[normal]
+learn_extra = 4
+step_factor = 2
+
+[fast]
+learn_extra = 8
+step_factor = 4

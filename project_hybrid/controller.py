@@ -7,13 +7,19 @@ notifications in and asks for the next command. So tests can run it at full spee
 import time
 from collections import deque
 from collections.abc import Callable
+from dataclasses import replace
 
 from project_hybrid import protocol
 from project_hybrid.driver import Driver
 from project_hybrid.safety import Watchdog
-from project_hybrid.settings import Settings
+from project_hybrid.settings import Settings, Training
 from project_hybrid.tiles import TileType, describe_tile, is_straight
 from project_hybrid.trackmap import TrackStore
+
+
+# After leaving the track in a learning lap, the next try is this much slower,
+# but never slower than learn_throttle in settings.toml.
+LEARN_STEP_BACK = 4
 
 
 class Controller:
@@ -30,6 +36,7 @@ class Controller:
         self.settings = settings
         self.tiles = tiles
         self.store = store
+        self.training = Training()
         self.driving = False
         self.driver: Driver | None = None  # stays after a stop, so the dashboard can show the result
         self.throttle = 0  # what the last command contained
@@ -38,6 +45,8 @@ class Controller:
         self.recent_tiles = deque(maxlen=12)  # newest last
         self._clock = clock
         self._on_event = on_event
+        self._learn_reduction = 0
+        self._track_changed = False  # True: do not trust the last track at the next start
         self._watchdog: Watchdog | None = None
         self._telemetry: protocol.Telemetry | None = None
         self._telemetry_time = float("-inf")
@@ -60,7 +69,19 @@ class Controller:
         if not self.has_telemetry:
             raise RuntimeError("the car is connected but sends no data")
         now = self._clock()
-        self.driver = Driver(self.settings, self.tiles, self.store, now, self.event)
+        settings = self.training.apply(self.settings)
+        slowest = self.settings.learn_throttle
+        learn_throttle = max(slowest, settings.learn_throttle - self._learn_reduction)
+        self.driver = Driver(
+            replace(settings, learn_throttle=learn_throttle),
+            self.tiles,
+            self.store,
+            now,
+            self.event,
+            slowest=slowest,
+            known_track=None if self._track_changed else self.store.last_used(),
+        )
+        self._track_changed = False
         self._watchdog = Watchdog(self.settings, now)
         self.driving = True
         self.event("Started")
@@ -70,6 +91,22 @@ class Controller:
         self.throttle = 0
         self.stop_reason = reason
         self.event(f"Stopped: {reason}")
+
+    def _left_track(self) -> None:
+        if self.driver.racer:
+            self.driver.left_track()
+        elif self.driver.settings.learn_throttle > self.settings.learn_throttle:
+            self._learn_reduction += LEARN_STEP_BACK
+            self.event("Left the track while learning, the next try is slower")
+
+    def track_changed(self) -> None:
+        """The user has rebuilt the track. Saved tracks stay, but the next start learns first."""
+        if self.driving:
+            return
+        self._track_changed = True
+        self._learn_reduction = 0
+        self.driver = None
+        self.event("The next start learns the track again")
 
     def reset_speeds(self) -> None:
         if self.driving or not self.driver or not self.driver.track:
@@ -87,7 +124,7 @@ class Controller:
             if problem:
                 self.stop(problem.text)
                 if problem.left_track:
-                    self.driver.left_track()
+                    self._left_track()
                 return protocol.stop_command()
             # The cap is applied here, last, so no driving code can get around it.
             self.throttle = max(0, min(self.driver.throttle(now), self.settings.throttle_cap))

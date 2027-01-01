@@ -1,6 +1,6 @@
 import pytest
 
-from project_hybrid.settings import Settings, load_settings
+from project_hybrid.settings import Settings, Training, load_settings, load_training
 
 
 def test_shipped_config_matches_the_defaults():
@@ -25,3 +25,34 @@ def test_mistakes_are_explained(tmp_path, text, message):
     path.write_text(text, encoding="utf-8")
     with pytest.raises(ValueError, match=message):
         load_settings(path)
+
+
+def test_training_modes():
+    modes = load_training()
+    assert list(modes) == ["careful", "normal", "fast"]
+    assert modes["careful"].apply(Settings()) == Settings()
+    fast = modes["fast"].apply(Settings())
+    assert (fast.learn_throttle, fast.straight_step, fast.curve_step) == (28, 8, 4)
+    assert fast.throttle_cap == 40
+
+
+def test_training_never_goes_above_the_cap():
+    settings = Settings(throttle_cap=25, learn_throttle=20, learn_throttle_max=24)
+    fast = Training(learn_extra=30).apply(settings)
+    assert fast.learn_throttle == fast.learn_throttle_max == 25
+
+
+@pytest.mark.parametrize(
+    ("text", "message"),
+    [
+        ("[fast]\nstep_factor = 4", "normal"),
+        ("[normal]\nstep_factor = 0", "at least 1"),
+        ("[normal]\nlearn_extra = -1", "0 or more"),
+        ("[normal]\nspeed = 1", "speed"),
+    ],
+)
+def test_training_mistakes_are_explained(tmp_path, text, message):
+    path = tmp_path / "training.toml"
+    path.write_text(text, encoding="utf-8")
+    with pytest.raises(ValueError, match=message):
+        load_training(path)

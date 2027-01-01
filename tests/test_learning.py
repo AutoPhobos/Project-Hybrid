@@ -1,8 +1,11 @@
 import json
 from dataclasses import replace
 
-from project_hybrid.simcar import DEMO_TRACK, LEFT, STRAIGHT, SimCar
-from project_hybrid.trackmap import Lap, LapRecorder, same_layout
+import pytest
+
+from project_hybrid.settings import Training
+from project_hybrid.simcar import DEMO_TRACK, LEFT, START, STRAIGHT, Piece, SimCar
+from project_hybrid.trackmap import Lap, LapRecorder, Locator, same_layout
 from tests.simulation import Simulation
 
 
@@ -32,7 +35,7 @@ def test_learns_the_track(tmp_path):
     sim.controller.start()
     sim.run_until_learned()
     assert 2.9 < sim.car.distance / sim.car.track_length < 3.1  # one to find the line, two to compare
-    assert sim.top_throttle == 20
+    assert sim.top_throttle == 24  # normal training
 
     (path,) = tmp_path.glob("track_*.json")
     sections = json.loads(path.read_text("utf-8"))["sections"]
@@ -41,36 +44,97 @@ def test_learns_the_track(tmp_path):
     assert [section["pieces"] for section in sections] == [1, 2, 2, 3, 1]
 
 
-def test_known_track_needs_only_one_lap(tmp_path):
-    first = Simulation(tmp_path)
-    first.controller.start()
-    first.run_until_learned()
+def learned(folder, car=None):
+    sim = Simulation(folder, car)
+    sim.controller.start()
+    sim.run_until_learned()
+    return sim
 
-    second = Simulation(tmp_path)
-    second.controller.start()
-    second.run_until_learned()
-    assert "This track is already known. Race mode starts" in second.controller.events
-    assert second.car.laps == 2
+
+def test_known_track_needs_no_slow_lap(tmp_path):
+    learned(tmp_path)
+    again = Simulation(tmp_path)
+    again.car.distance = 2.0  # somewhere on the track
+    again.controller.start()
+    start = again.now
+    again.run_until_learned()
+    assert again.now - start < 8  # a slow lap takes 11 s
+    assert again.controller.driver.racer.section.tile == again.car.piece.tile
+    again.run(20)
+    assert again.controller.driver.mode == "racing"
     assert len(list(tmp_path.glob("*"))) == 1
 
 
-def test_changed_or_damaged_track_is_learned_again(tmp_path):
-    sim = Simulation(tmp_path)
+def test_locator_needs_an_unambiguous_place():
+    locator = Locator((1, 2, 3, 2, 4))
+    assert [locator.on_tile(tile) for tile in (2, 3)] == [None, 2]
+    locator = Locator((1, 2, 3, 2, 3))
+    assert [locator.on_tile(tile) for tile in (3, 2)] == [None, 3]
+    locator = Locator((1, 2, 3, 2, 3))
+    assert [locator.on_tile(tile) for tile in (2, 3, 1)] == [None, None, 0]
+
+
+def test_locator_notices_another_track():
+    locator = Locator((1, 2, 3))
+    assert locator.on_tile(2) is None
+    assert not locator.failed
+    assert locator.on_tile(4) is None
+    assert locator.failed
+
+
+@pytest.mark.parametrize(
+    "track",
+    [
+        (*DEMO_TRACK[:2], LEFT, *DEMO_TRACK[2:]),  # other tiles
+        (*DEMO_TRACK[:3], STRAIGHT, *DEMO_TRACK[3:]),  # the same tiles, but one section is longer
+    ],
+)
+def test_changed_track_is_noticed_and_learned(tmp_path, track):
+    learned(tmp_path)
+    changed = Simulation(tmp_path, SimCar(track=track))
+    changed.controller.start()
+    learned_text = "Track learned: two laps match. Race mode starts"
+    assert changed.run(120, until=lambda: learned_text in changed.controller.events)
+    # Its map has the times of slow laps only.
+    lap = changed.controller.driver.track.as_lap().time
+    assert lap == pytest.approx(changed.car.track_length / (24 / 127 * 1.8), rel=0.05)
+
+
+def test_track_changed_button_learns_first(tmp_path):
+    sim = learned(tmp_path)
+    sim.controller.track_changed()  # ignored while driving
+    sim.run(1)
+    assert sim.controller.driver.mode == "racing"
+    sim.controller.stop("stop button")
+    sim.controller.track_changed()
     sim.controller.start()
+    assert sim.controller.driver.mode == "looking for start/finish"
     sim.run_until_learned()
-    (path,) = tmp_path.glob("*.json")
+    assert "This track is already known. Race mode starts" in sim.controller.events
 
-    longer = Simulation(tmp_path, SimCar(track=(*DEMO_TRACK[:3], STRAIGHT, *DEMO_TRACK[3:])))
-    longer.controller.start()
-    longer.run_until_learned()
-    assert "Track learned: two laps match. Race mode starts" in longer.controller.events
 
+def test_damaged_track_file_is_learned_again(tmp_path):
+    learned(tmp_path)
     for file in tmp_path.glob("*.json"):
         file.write_text("{broken", encoding="utf-8")
-    again = Simulation(tmp_path)
-    again.controller.start()
-    again.run_until_learned()
+    again = learned(tmp_path)
     assert "Track learned: two laps match. Race mode starts" in again.controller.events
+
+
+def test_leaving_the_track_while_learning_makes_the_next_try_slower(tmp_path):
+    narrow = Piece(0x0B, 0.35, max_speed=0.36)  # throttle 25 or less
+    sim = Simulation(tmp_path, SimCar(track=(START, STRAIGHT, narrow, STRAIGHT)))
+    sim.controller.training = Training(learn_extra=8)
+    tries = []
+    for _ in range(4):
+        sim.car.put_back()
+        sim.run(1)
+        sim.controller.start()
+        tries.append(sim.controller.driver.settings.learn_throttle)
+        sim.run(60, until=lambda: not sim.controller.driving or sim.controller.driver.mode == "racing")
+        if sim.controller.driving:
+            break
+    assert tries == [28, 24]
 
 
 def test_one_wrong_reading_does_not_get_into_the_map(tmp_path):

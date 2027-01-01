@@ -58,7 +58,7 @@ def test_overdue_section(racer):
 
 
 def test_racing_is_faster_than_learning(tmp_path):
-    sim = Simulation(tmp_path)
+    sim = Simulation(tmp_path, training="careful")
     sim.controller.start()
     sim.run_until_learned()
     sim.run(60)
