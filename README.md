@@ -11,7 +11,7 @@ Nothing here has been tested on a real car yet.
 | Phase | What | State |
 |---|---|---|
 | 1 | Protocol, simulated car, tests | built, simulation only |
-| 2 | Listen mode: log packets and tiles, stop button | not started |
+| 2 | Listen mode: log packets and tiles, stop button | built, simulation only |
 | 3 | Learn mode: record the track map | not started |
 | 4 | Race mode | not started |
 | 5 | Optimiser | not started |
@@ -43,6 +43,24 @@ Drive two laps with the simulated car:
 .venv\Scripts\python -m project_hybrid.sim_demo
 ```
 
+Start the app, which opens the dashboard in your browser:
+
+```powershell
+.venv\Scripts\python -m project_hybrid
+```
+
+## Check the tile codes
+
+1. Close the Carrera app, switch the car on and put it on the track.
+2. In the dashboard, press Connect. Then push the car slowly around the track by hand, one lap or more.
+3. Press Disconnect and print the summary of the log:
+
+```powershell
+.venv\Scripts\python -m project_hybrid.log_report
+```
+
+4. Compare the tile order with your track. Correct `config/tiles.toml` and set `confirmed = true` for every code you have checked.
+
 ## Layout
 
 ```
@@ -50,6 +68,12 @@ project_hybrid/protocol.py   build command frames, read notifications
 project_hybrid/tiles.py      load the tile names
 project_hybrid/simcar.py     the simulated car and track
 project_hybrid/sim_demo.py   two laps in the simulation
+project_hybrid/connection.py Bluetooth link, simulated link, 45 ms command stream
+project_hybrid/controller.py decides what the car gets
+project_hybrid/session.py    ties connection, controller and log file together
+project_hybrid/server.py     dashboard server, project_hybrid/web/ is the page
+project_hybrid/recorder.py   writes logs/, log_report.py summarises a log
+config/settings.toml         throttle cap, safety timeouts
 config/tiles.toml            track tile codes, edit them as you confirm them
 tests/                       pytest tests
 tools/                       script that makes the reference frames from protocol.js
