@@ -16,8 +16,7 @@ from project_hybrid.safety import Watchdog
 from project_hybrid.settings import Settings, Training
 from project_hybrid.tiles import TileType, describe_tile, is_straight
 from project_hybrid.trackmap import TrackStore
-from project_hybrid.traffic import Position
-
+from project_hybrid.traffic import Orders, Position
 
 # After leaving the track in a learning lap, the next try is this much slower,
 # but never slower than learn_throttle in settings.toml.
@@ -26,6 +25,9 @@ LEARN_STEP_BACK = 4
 # Without a tile for this long, the other cars treat this one as an obstacle.
 # It gets its own stop a bit later, see no_tile_seconds.
 MISSING_SECONDS = 0.5
+
+# In a battle, the racing line uses this share of the steering that moves the car to the side.
+LINE_SHARE = 0.6
 
 
 class Controller:
@@ -44,18 +46,22 @@ class Controller:
         self.store = store
         self.training = Training()
         self.line = LineChoice()
+        self.shown_line: LineChoice | None = None  # see Driver
         self.driving = False
         self.driver: Driver | None = None  # stays after a stop, so the dashboard can show the result
         self.throttle = 0  # what the last command contained
         self.steer = 0  # the same
+        self.place = 0.0  # where in its lane the car should be, -1 left to 1 right
         self.stop_reason: str | None = None
+        self.stopped_off_track = False
         self.events = deque(maxlen=50)  # newest last
         self.recent_tiles = deque(maxlen=12)  # newest last
         self._clock = clock
         self._on_event = on_event
         # The garage sets these two when there are several cars.
-        self.traffic_ceiling: Callable[[], int | None] = lambda: None
+        self.orders: Callable[[], Orders] = Orders
         self.on_stop: Callable[[], None] = lambda: None
+        self.learns_from_mistakes = True  # False: leaving the track does not change the speeds
         self._learn_reduction = 0
         self._track_changed = False  # True: do not trust the last track at the next start
         self._watchdog: Watchdog | None = None
@@ -66,8 +72,14 @@ class Controller:
     def has_telemetry(self) -> bool:
         return self._clock() - self._telemetry_time <= self.settings.no_telemetry_seconds
 
-    def start(self, alone: bool = True) -> None:
-        """alone: no other car is on the track. Only then may the car learn a new track."""
+    def now(self) -> float:
+        return self._clock()
+
+    def start(self, alone: bool = True, steer: int = 0) -> None:
+        """
+        alone: no other car is on the track. Only then may the car learn a new track.
+        steer: with the wheels turned like this, for a start side by side.
+        """
         if self.driving:
             return
         if not self.has_telemetry:
@@ -89,10 +101,13 @@ class Controller:
             known_track=known_track,
             may_learn=alone,
             line=self.line,
+            shown_line=self.shown_line,
         )
         self._track_changed = False
+        self.stopped_off_track = False
         self._watchdog = Watchdog(self.settings, now)
         self.driving = True
+        self.steer = steer
         self.event("Started")
         if self.line != LineChoice():
             self.event(f"Line: {self.line.key}")
@@ -102,6 +117,7 @@ class Controller:
         self.driving = False
         self.throttle = 0
         self.steer = 0
+        self.place = 0.0
         self.stop_reason = reason
         self.event(f"Stopped: {reason}")
         if was_driving:
@@ -116,15 +132,15 @@ class Controller:
         racer = self.driver.racer if self.driver else None
         if not racer or racer.lost:
             return None
-        now = self._clock()
-        tiles = tuple(section.tile for section in racer.track.sections)
+        sections = racer.track.sections
         return Position(
             number,
-            tiles,
-            share=racer.lap_share(),
-            lap_time=racer.expected_lap_time(),
-            throttle=self.throttle,
-            standing=now - racer.last_seen > MISSING_SECONDS,
+            tiles=tuple(section.tile for section in sections),
+            place=racer.place(),
+            lap=sum(section.pieces for section in sections),
+            speed=self.throttle,
+            learned=racer.learned_speed(),
+            standing=self._clock() - racer.last_seen > MISSING_SECONDS,
         )
 
     def _left_track(self) -> None:
@@ -157,20 +173,31 @@ class Controller:
             now = self._clock()
             problem = self._watchdog.problem(now) or self.driver.problem(now)
             if problem:
+                self.stopped_off_track = problem.left_track
                 self.stop(problem.text)
-                if problem.left_track:
+                if problem.left_track and self.learns_from_mistakes:
                     self._left_track()
                 return protocol.stop_command()
+            orders = self.orders()
+            if orders.stop:
+                self.stop(orders.stop)
+                return protocol.stop_command()
             # The cap is applied here, last, so no driving code can get around it.
-            wanted = max(0, min(self.driver.throttle(now), self.settings.throttle_cap))
-            ceiling = self.traffic_ceiling()
-            self.throttle = wanted if ceiling is None else max(0, min(wanted, ceiling))
+            wanted = self.driver.throttle(now, orders)
+            self.throttle = max(0, min(wanted, self.settings.throttle_cap))
             self.driver.sent(self.throttle, wanted, now)
-            self.steer = limit_change(self.steer, self.driver.steer())
+            self.place = self.driver.place() if orders.place is None else orders.place
+            if orders.strength is None:
+                self.steer = limit_change(self.steer, round(self.place * self.line.steer))
+            else:
+                if orders.place is None:
+                    self.place *= LINE_SHARE
+                wanted_steer = round(self.place * orders.strength)
+                self.steer = limit_change(self.steer, wanted_steer, protocol.MAX_STEER)
             flags = protocol.TRACK_MODE | protocol.HEADLIGHTS
             if self.throttle == 0:
                 flags |= protocol.BRAKE_LIGHT
-            return protocol.build_command(throttle=self.throttle, steer=self.steer, flags=flags)
+            return protocol.build_command(self.throttle, self.steer, orders.assist, flags)
         except Exception as error:
             self.stop(f"error in the driver: {error!r}")
             return protocol.stop_command()
@@ -192,7 +219,7 @@ class Controller:
             self._watchdog.on_telemetry(telemetry.tile, now)
             # The car reaches the wanted speed almost at once, so the throttle can replace it.
             speed = self.throttle if telemetry.speed is None else telemetry.speed
-            self.driver.on_speed(speed, now)
+            self.driver.on_speed(speed, now, telemetry.pieces)
             self.driver.on_tile(telemetry.tile, now)
             if self.driver.finished:
                 self.stop(self.driver.finished)
@@ -229,11 +256,11 @@ class Controller:
         if not driver or not driver.track:
             return None
         racer = driver.racer
-        plan = LinePlan(driver.track.sections, self.tiles, self.line)
+        plan = LinePlan(driver.track.sections, self.tiles, self.shown_line or self.line)
         return {
             "best_lap": driver.track.best_lap,
             "best_laps": driver.track.best_laps(),
-            "steer": self.steer,
+            "place": self.place,
             # Where the car is. Unknown while it is stopped or does not match the map.
             "index": racer.index if self.driving and not racer.lost else None,
             "progress": round(racer.progress(), 3),

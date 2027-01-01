@@ -93,10 +93,39 @@ def test_locator_also_uses_the_lengths():
 
 def test_locator_notices_another_track():
     locator = Locator(sections(1, 2, 3))
-    assert locator.on_tile(2) is None
+    assert [locator.on_tile(tile) for tile in (2, 4, 5, 6)] == [None] * 4
     assert not locator.failed
-    assert locator.on_tile(4) is None
+    assert locator.on_tile(7) is None
     assert locator.failed
+
+
+OURS = sections(1, 4, 3, 2, 4, 3, 2, 4, lengths=(1, 1, 1, 1, 4, 1, 2, 3))
+
+
+def test_locator_copes_with_a_missed_tile():
+    """From the log: section 6 was not read. The app said "This is another track" and stopped."""
+    locator = Locator(OURS)
+    readings = [(4, None), (2, 32), (4, 9), (2, 176), (4, 74), (1, 106)]
+    places = [locator.on_tile(tile, way and way * 20 / 36) for tile, way in readings]  # OURS has pieces of 20
+    assert not locator.failed
+    assert places[-1] == 0
+    assert all(place in (None, expected) for place, expected in zip(places, (4, 3, 4, 6, 7, 0)))
+
+
+@pytest.mark.parametrize("start", range(8))
+@pytest.mark.parametrize("wrong", [None, 0, 1, 2])
+def test_locator_never_finds_a_wrong_place(start, wrong):
+    """The first tile is often old: the car still reports it after it was moved by hand."""
+    locator = Locator(OURS)
+    for step in range(16):
+        index = (start + step) % 8
+        tile = 9 if step == wrong and OURS[index].tile != 1 else OURS[index].tile
+        distance = None if step == 0 else OURS[index - 1].length * (0.5 if step == 1 else 1)
+        found = locator.on_tile(tile, distance)
+        if found is not None:
+            assert found == index
+            return
+    pytest.fail("not found")
 
 
 @pytest.mark.parametrize(

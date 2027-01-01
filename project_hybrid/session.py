@@ -32,7 +32,7 @@ class Session:
         self._data_folder = data_folder
         # Separate folders: the real car must never get speeds learned in the simulation.
         tracks = data_folder / "tracks" / ("simulated" if sim_car else "real")
-        store = TrackStore(tracks, car.id, settings.learn_throttle)
+        self.store = store = TrackStore(tracks, car.id, settings.learn_throttle)
         self.controller = Controller(settings, tiles, store, on_event=self._log_event)
         self._connection: CarConnection | None = None
         self._recorder: Recorder | None = None
@@ -90,7 +90,7 @@ class Session:
 
     def _on_data(self, data: bytes) -> None:
         if self._recorder:
-            self._recorder.packet(data, self.controller.throttle)
+            self._recorder.packet(data, self.controller.throttle, self.controller.steer)
         self.controller.on_data(data)
 
     def _log_event(self, text: str) -> None:

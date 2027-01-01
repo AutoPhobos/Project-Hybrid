@@ -21,5 +21,10 @@ straight_step = 2           # more throttle after every clean pass on straights 
 curve_step = 1              # more throttle after every clean pass in curves (at least)
 step_back = 3               # after leaving the track: this much less there
 
+# ---- Battle ----
+battle_laps = 10            # used until you choose a number in the dashboard
+battle_ease = 8             # the car in front drives this many percent slower, so the other one can
+                            # catch up. 0: a real race, nobody waits
+
 # ---- Dashboard ----
 port = 8000

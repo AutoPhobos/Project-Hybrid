@@ -22,14 +22,16 @@ h2 { font-size: 1.15rem; font-weight: 600; margin-bottom: .4rem; }
 .hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 
 header { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem 1.5rem; }
-#source { display: flex; gap: 1rem; border: 0; margin: 0; padding: 0; }
-#source:disabled { color: var(--muted); }
+#source, #mode { display: flex; gap: 1rem; border: 0; margin: 0; padding: 0; }
+#source:disabled, #mode:disabled { color: var(--muted); }
 #connect { margin-left: auto; }
 
 button { font: inherit; color: inherit; border: 0; cursor: pointer; }
 button:disabled { cursor: default; opacity: .45; }
 :focus-visible { outline: 3px solid var(--ink); outline-offset: 3px; }
 select { font: inherit; color: inherit; background: var(--paper); border: 0; border-radius: .3rem; padding: .25rem .4rem; }
+#battle-laps { width: 4rem; font: inherit; color: inherit; background: var(--paper); border: 0; border-radius: .3rem; padding: .25rem .4rem; }
+#laps-label[hidden] { display: none; }
 #sections button { margin-right: 1.5rem; }
 header label { display: inline-flex; align-items: center; gap: .5rem; }
 #cap { width: 9rem; accent-color: var(--ink); }
@@ -66,6 +68,13 @@ main { display: grid; grid-template-columns: minmax(0, 1fr) 20rem; gap: 1rem 2.5
 #status { font-size: 1.25rem; max-width: 30ch; text-wrap: balance; }
 #clock { font-size: clamp(2.5rem, 7vw, 5rem); font-weight: 700; font-stretch: 75%; line-height: 1; font-variant-numeric: tabular-nums; }
 #clock:empty { display: none; }
+/* Start lights: one goes out every second, and then it is "go". */
+#lights { display: flex; gap: .6rem; background: var(--ink); padding: .5rem .7rem; border-radius: .6rem; margin-bottom: .5rem; }
+#lights i { width: 2rem; height: 2rem; border-radius: 50%; background: var(--asphalt); }
+#lights i.on { background: var(--kerb); }
+#standings { list-style: none; padding: 0; display: flex; flex-wrap: wrap; justify-content: center; gap: .3rem 1.5rem; font-variant-numeric: tabular-nums; }
+#standings li { display: flex; align-items: center; gap: .5rem; font-size: 1.15rem; }
+.number { width: 1.7rem; height: 1.7rem; border-radius: 50%; border: 2px solid var(--ink); display: grid; place-items: center; font-weight: 700; flex: none; }
 #controls { display: flex; gap: 1rem; }
 #controls button { min-width: 8.5rem; padding: .7rem 1.5rem; font-size: 1.6rem; font-weight: 700; border-radius: .5rem; }
 #start { background: var(--flag); }
@@ -75,11 +84,13 @@ main { display: grid; grid-template-columns: minmax(0, 1fr) 20rem; gap: 1rem 2.5
 #cars { list-style: none; padding: 0; }
 #cars li { display: grid; grid-template-columns: auto auto 1fr; align-items: center; gap: 0 .6rem; padding: .35rem 0; }
 #cars input { width: 1.2rem; height: 1.2rem; margin: 0; }
-#cars .number { width: 1.7rem; height: 1.7rem; border-radius: 50%; border: 2px solid var(--ink); display: grid; place-items: center; font-weight: 700; }
 #cars button { background: none; padding: 0; text-align: left; overflow-wrap: anywhere; }
 #cars button:hover { text-decoration: underline; }
 #cars .shown button { font-weight: 700; }
 #cars small { grid-column: 3; font-size: .9rem; color: var(--muted); }
+#cars .test { grid-column: 3; justify-self: start; text-decoration: underline; text-underline-offset: .2em; }
+#cars .shown .test { font-weight: 400; }
+#grid-hint { margin: .4rem 0; }
 
 aside { display: flex; flex-direction: column; gap: 1.5rem; }
 aside p, #sections p { color: var(--muted); }

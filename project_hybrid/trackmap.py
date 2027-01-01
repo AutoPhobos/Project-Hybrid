@@ -82,44 +82,66 @@ def same_layout(a: Lap, b: Lap, max_difference: float = MAX_DIFFERENCE) -> bool:
 class Locator:
     """Finds out where on a known track the car is, from the order and length of the sections.
 
-    So the car does not need a slow lap after every start.
+    So the car does not need a slow lap after every start. Every section the car could be in has
+    a number of mistakes: how many tiles were misread or missed if the car really is there. The
+    place is clear when all others need more mistakes.
     """
 
     def __init__(self, sections: "list[Section]", entered: bool = False):
         """entered: the first tile comes from driving onto it, not from standing somewhere on it."""
         self._sections = sections
         self._complete = entered  # the car drives through the current section from its beginning
-        self._candidates: list[int] | None = None  # sections the car could be in
+        self._mistakes: dict[int, float] | None = None  # by section the car could be in
+        self._tiles_read = 0
 
     def on_tile(self, tile: int, distance: float | None = None) -> int | None:
-        """Call when the tile changes. Returns the section as soon as only one is possible.
+        """Call when the tile changes. Returns the section as soon as the place is clear.
 
         distance: how far the car has driven on the tile before.
         """
         count = len(self._sections)
-        if self._candidates is None:
+        self._tiles_read += 1
+        if self._mistakes is None:
             # The first tile. This is not enough yet: we need to know when it entered a section.
-            self._candidates = [i for i in range(count) if self._sections[i].tile == tile]
+            # The car may also still report the tile that it read before somebody moved it.
+            self._mistakes = {i: self._strange(i, tile) for i in range(count)}
             return None
-        if distance is not None:
-            self._candidates = [i for i in self._candidates if self._fits(self._sections[i], distance)]
+        if tile == START_TILE:
+            return 0  # there is only one, and it is the most reliable tile
+        before, self._mistakes = self._mistakes, {}
+        for index, mistakes in before.items():
+            length = self._sections[index].length
+            for skipped in (0, 1):  # 1: the tile of one section was not read at all
+                target = (index + 1 + skipped) % count
+                total = mistakes + skipped + self._strange(target, tile)
+                if distance is not None and not self._fits(length, distance):
+                    total += 1
+                self._mistakes[target] = min(total, self._mistakes.get(target, total))
+                length += self._sections[target].length
         self._complete = True
-        following = [(i + 1) % count for i in self._candidates]
-        self._candidates = [i for i in following if self._sections[i].tile == tile]
-        return self._candidates[0] if len(self._candidates) == 1 else None
+        best, second = sorted(self._mistakes, key=self._mistakes.get)[:2]
+        clear = self._mistakes[best] + 1 <= self._mistakes[second]
+        # A place where the last tile does not fit is never clear.
+        return best if clear and self._sections[best].tile == tile else None
 
-    def _fits(self, section: "Section", distance: float) -> bool:
-        if distance > section.length * (1 + LOCATE_TOLERANCE):
+    def _strange(self, index: int, tile: int) -> int:
+        return 0 if self._sections[index].tile == tile else 1
+
+    def _fits(self, length: float, distance: float) -> bool:
+        if distance > length * (1 + LOCATE_TOLERANCE):
             return False
-        return not self._complete or distance > section.length * (1 - LOCATE_TOLERANCE)
+        return not self._complete or distance > length * (1 - LOCATE_TOLERANCE)
 
     @property
     def failed(self) -> bool:
         """This is not the known track."""
-        return self._candidates == []
+        if self._mistakes is None:
+            return False
+        return min(self._mistakes.values()) > MAX_MISTAKES or self._tiles_read > 2 * len(self._sections)
 
 
 LOCATE_TOLERANCE = 0.35
+MAX_MISTAKES = 3
 FIRST_BRAKE_MARGIN = 1.3  # careful, until the car has shown that it can brake later
 LOWEST_BRAKE_MARGIN = 1.0
 VERSION = 3

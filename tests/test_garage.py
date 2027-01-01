@@ -101,7 +101,7 @@ def test_cars_stop_on_an_unknown_track(tmp_path):
         car.track = (*car.track[:2], *car.track[3:5], car.track[1], *car.track[5:], car.track[4], car.track[1])
         car.track_length = sum(piece.length for piece in car.track)
     race.start()
-    race.run(30)
+    race.run(60)
     assert not race.garage.driving
     assert any("learn it alone" in session.controller.stop_reason for session in race.sessions)
 
@@ -131,7 +131,7 @@ def test_one_car_off_the_track_stops_all(tmp_path):
     race.run(3.5)
     assert not race.garage.driving
     assert "reads no track" in first.controller.stop_reason
-    assert second.controller.stop_reason == "Simulated car 1 stopped, so all cars stop"
+    assert second.controller.stop_reason == "Car 1 stopped, so all cars stop"
 
 
 def test_stop_button_reason_is_the_same_for_all(tmp_path):
@@ -281,28 +281,37 @@ def test_nobody_drives_when_one_car_can_not_connect(tmp_path, monkeypatch):
 # ---- Spacing ----
 
 
-def position(number, share, throttle=30, tiles=(1, 2, 3), standing=False):
-    return Position(number, tiles, share, lap_time=10.0, throttle=throttle, standing=standing)
+def position(number, place, speed=30, tiles=(1, 2, 3), standing=False):
+    return Position(number, tiles, place, lap=20, speed=speed, standing=standing)
 
 
+# One piece is 36 long. At speed 30, the cars keep 15 + 1.5 * 30 = 60 apart.
 @pytest.mark.parametrize(
     ("me", "others", "expected"),
     [
-        (position(1, 0.5), [], None),
-        (position(1, 0.5), [position(2, 0.7)], None),  # 2 s ahead
-        (position(1, 0.5), [position(2, 0.6)], 20),  # 1 s ahead: 30 * 1 / 1.5
-        (position(1, 0.95), [position(2, 0.05)], 20),  # also across the line
-        (position(1, 0.5), [position(2, 0.51)], 15),  # never below half ...
-        (position(1, 0.5), [position(2, 0.51, throttle=10)], 14),  # ... or too slow to move
-        (position(1, 0.6), [position(2, 0.5)], None),  # behind me
-        (position(1, 0.5), [position(2, 0.5)], None),  # side by side: car 1 goes first
-        (position(2, 0.5), [position(1, 0.5)], 15),
-        (position(1, 0.5), [position(2, 0.6, tiles=(1, 2))], None),  # on another track
-        (position(1, 0.5), [position(2, 0.6, standing=True)], 0),
-        (position(1, 0.5), [position(2, 0.9, standing=True)], None),
-        (position(1, 0.5), [None], 20),  # somewhere, still looking for its place
-        (None, [position(2, 0.5)], None),
+        (position(1, 5), [], None),
+        (position(1, 5), [position(2, 5 + 60 / 36)], 30),  # exactly far enough: as fast as the other car
+        (position(1, 5), [position(2, 6)], 30 * 36 / 60),  # closer: slower
+        (position(1, 19.5), [position(2, 0.5)], 30 * 36 / 60),  # also across the line
+        (position(1, 5), [position(2, 5.1)], 15),  # never below half ...
+        (position(1, 5), [position(2, 5.1, speed=10)], 14),  # ... or too slow to move
+        (position(1, 5), [position(2, 5)], None),  # side by side: car 1 goes first
+        (position(2, 5), [position(1, 5)], 15),
+        (position(1, 5), [position(2, 6, tiles=(1, 2))], None),  # on another track
+        (position(1, 5), [position(2, 6, standing=True)], 0),
+        (position(1, 5), [None], 20),  # somewhere, still looking for its place
+        (None, [position(2, 5)], None),
     ],
 )
 def test_ceiling(me, others, expected):
-    assert ceiling(me, others, min_gap=1.5, learn_throttle=20) == expected
+    result = ceiling(me, others, min_gap=1.5, learn_throttle=20, braking=120)
+    assert result == (None if expected is None else pytest.approx(expected))
+
+
+def test_ceiling_never_jumps():
+    """In the log of the first drive with two real cars, the throttle fell from 127 to 69 at once."""
+    allowed = [
+        ceiling(position(1, 0), [position(2, step / 100, speed=70)], 1.5, 20, 120) for step in range(1, 1900)
+    ]
+    assert allowed[-1] > 127  # far behind: full speed
+    assert max(abs(b - a) for a, b in zip(allowed, allowed[1:])) < 0.5  # per 0.4 cm

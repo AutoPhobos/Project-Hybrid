@@ -30,14 +30,19 @@ class Settings:
     curve_step: int = 1
     step_back: int = 3
     min_gap_seconds: float = 1.5  # between two cars on the same track
+    battle_laps: int = 10
+    battle_ease: int = 8  # percent
     port: int = 8000
 
     def __post_init__(self):
         for field in fields(self):
             value = getattr(self, field.name)
             allowed = int if field.type is int else (int, float)
-            if isinstance(value, bool) or not isinstance(value, allowed) or not value > 0:
+            lowest = 0 if field.name == "battle_ease" else 1e-9
+            if isinstance(value, bool) or not isinstance(value, allowed) or not value >= lowest:
                 raise ValueError(f"{field.name} must be a positive number, not {value!r}")
+        if self.battle_ease > 30:
+            raise ValueError("battle_ease must be at most 30")
         if self.throttle_cap > MAX_THROTTLE:
             raise ValueError(f"throttle_cap must be at most {MAX_THROTTLE}")
         if not self.learn_throttle <= self.learn_throttle_max <= self.throttle_cap:

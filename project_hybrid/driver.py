@@ -13,6 +13,7 @@ from project_hybrid.racer import Racer
 from project_hybrid.safety import Problem
 from project_hybrid.settings import Settings
 from project_hybrid.tiles import TileType, is_straight
+from project_hybrid.traffic import Orders
 from project_hybrid.trackmap import (
     FIRST_BRAKE_MARGIN,
     LOWEST_BRAKE_MARGIN,
@@ -27,7 +28,8 @@ from project_hybrid.trackmap import (
 MAX_LEARNING_LAPS = 10
 MAX_MISREAD = 2  # so many tiles per lap may not fit the map ...
 MAX_MISREAD_SHARE = 0.25  # ... or this share of the sections
-MAX_LOCATE_FAILURES = 3
+MAX_LOCATE_FAILURES = 2
+MAX_MISSING_SLOW = 60  # before the race, the car may drive this far without reading a tile (1 piece is 36)
 FIRST_RACE_SHARE = 0.2  # the first race lap is this much faster than learning, per curve_step
 MAX_RACE_DIFFERENCE = 0.4  # like MAX_DIFFERENCE in trackmap.py, but less exact in a race
 MAX_WRONG_LAPS = 2  # race laps in a row that do not fit the map, before learning again
@@ -57,11 +59,13 @@ class Driver:
         known_track: TrackMap | None = None,
         may_learn: bool = True,
         line: LineChoice = LineChoice(),
+        shown_line: LineChoice | None = None,
     ):
         """
         slowest: no section ever gets less throttle than this.
         known_track: where the car probably is. It races as soon as it has found its place.
         may_learn: False if other cars are on the track.
+        shown_line: drive this line, but with the speeds of the other one.
         """
         self.settings = settings
         self.mode = "finding its place" if known_track else "looking for start/finish"
@@ -75,6 +79,7 @@ class Driver:
         self._slowest = slowest
         self._may_learn = may_learn
         self._line = line
+        self._shown_line = shown_line or line
         self._known_track = known_track
         self._locator = Locator(known_track.sections) if known_track else None
         self._confirmed = True  # False: no complete lap has shown yet that the known track is right
@@ -82,6 +87,7 @@ class Driver:
         self._recorder = LapRecorder()
         self._tile: int | None = None
         self._distance = 0.0  # driven on this tile
+        self._distance_seen = 0.0  # the same, when the car last reported a tile
         self._last_speed_time = now
         self._learn_throttle: int | None = None  # fixed once the car moves
         self._laps: list[Lap] = []
@@ -90,12 +96,12 @@ class Driver:
         self._locate_failures = 0
         self._cap_hint_given = False
 
-    def on_speed(self, speed: float, now: float) -> None:
+    def on_speed(self, speed: float, now: float, pieces: int | None = None) -> None:
         """Call for every notification, before on_tile()."""
         self._distance += speed * (now - self._last_speed_time)
         self._last_speed_time = now
         if self.racer:
-            self.racer.moved(speed, now)
+            self.racer.moved(speed, now, pieces)
 
     def on_tile(self, tile: int | None, now: float) -> None:
         """Call for every notification."""
@@ -103,23 +109,21 @@ class Driver:
         # the watchdog takes care of it when it lasts.
         if tile is None:
             return
+        self._distance_seen = self._distance
         if self.racer:
             self.racer.seen(now)
         if tile == self._tile:
+            if self.racer and self.racer.look_again:
+                self._race_on(tile, now)
             return
         if self._tile is not None and self._learn_throttle is None:
             self._learn_throttle = self._rising_throttle(now)  # the car moves, so this is enough
         self._tile = tile
         if self.racer:
-            passed = self.racer.on_tile(tile, now)
-            if passed is not None:
-                self._optimiser.passed(passed)
-            if self.racer.lost and not self._confirmed:
-                self._recorder.discard()  # a part of this lap was fast, so its times are useless
-                self._learn_again("This is another track, learning it")
+            self._race_on(tile, now)
         elif self._locator:
             self._locate(tile, now)
-        self._distance = 0.0
+        self._distance = self._distance_seen = 0.0
 
         lap = self._recorder.on_tile(tile, now)
         if self.mode == "looking for start/finish" and self._recorder.lap_started:
@@ -136,18 +140,26 @@ class Driver:
             else:
                 self._learn(lap, now)
 
-    def throttle(self, now: float) -> int:
+    def _race_on(self, tile: int, now: float) -> None:
+        passed = self.racer.on_tile(tile, now)
+        if passed is not None:
+            self._optimiser.passed(passed)
+        if self.racer.lost and not self._confirmed and self.racer.practise:
+            self._recorder.discard()  # a part of this lap was fast, so its times are useless
+            self._learn_again("This is another track, learning it")
+
+    def throttle(self, now: float, orders: Orders = Orders()) -> int:
         if self.racer:
-            return self.racer.throttle(now)
+            return self.racer.throttle(now, orders.ceiling, orders.pace, orders.practise)
         if self._learn_throttle is not None:
             return self._learn_throttle
         return self._rising_throttle(now)
 
-    def steer(self) -> int:
-        """Only while racing, and only while the place on the track is known."""
+    def place(self) -> float:
+        """Where in its lane the car should be, -1 left to 1 right. 0 if it does not know where it is."""
         if not self.racer or self.racer.lost:
-            return 0
-        return self._plan.steer(self.racer.index, self.racer.progress())
+            return 0.0
+        return self._plan.place(self.racer.index, self.racer.progress())
 
     def running_lap(self, now: float) -> float | None:
         """Seconds since the car last crossed the line."""
@@ -171,7 +183,9 @@ class Driver:
 
     def problem(self, now: float) -> Problem | None:
         """Why the car must stop, as far as the map can tell."""
-        if self.racer and self.racer.missing(now):
+        # Before the race: only if the car has read a tile since the start. It may not have yet.
+        missing = self._tile is not None and self._distance - self._distance_seen > MAX_MISSING_SLOW
+        if self.racer.missing(now) if self.racer else missing:
             return Problem("the car reads no track any more, it is probably off", True)
         if self.racer and self.racer.overdue(now):
             return Problem("a section takes much too long, is the car off the track?", True)
@@ -239,7 +253,7 @@ class Driver:
         self.mode = "racing"
         self.track = track
         track.use_line(self._line.key)
-        self._plan = LinePlan(track.sections, self._tiles, self._line)
+        self._plan = LinePlan(track.sections, self._tiles, self._shown_line)
         self.racer = Racer(track, self.settings, now, index)
         self._optimiser = Optimiser(track, self.settings, self._tiles, self._slowest)
         self._wrong_laps = 0
@@ -247,6 +261,9 @@ class Driver:
         self._confirmed = True
 
     def _race_lap(self, lap: Lap) -> None:
+        if not self.racer.practise:
+            self.racer.start_lap()  # a battle does not stop to learn the track again
+            return
         allowed = max(MAX_MISREAD, len(self.track.sections) * MAX_MISREAD_SHARE)
         misread = self.racer.misread
         fits = self.racer.lap_fits and len(misread) <= allowed
