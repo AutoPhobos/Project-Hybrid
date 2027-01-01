@@ -54,7 +54,7 @@ class Racer:
         self._settings = settings
         self._entered = now
         self.history: list[tuple[int, float]] = []  # passed sections, and how far the car drove in them
-        self._practise = True
+        self.practise = True  # False in a battle: nothing is learned or tried out
         self._distance = 0.0  # measured, since the car entered the section
         self._shift = 0.0  # correction of the distance, from counting the pieces
         self._counter: int | None = None  # the last piece count of the car
@@ -231,7 +231,7 @@ class Racer:
         self, now: float, ceiling: float | None = None, pace: float = 1.0, practise: bool = True
     ) -> int:
         """Changes gradually, so the wheels don't spin. For the other values see traffic.Orders."""
-        self._practise = practise
+        self.practise = practise
         target = self.track.learn_throttle if self.lost else self._target_speed(pace)
         if not practise or (ceiling is not None and ceiling < target):
             self.held_up = self.was_held_up = True
@@ -248,7 +248,7 @@ class Racer:
 
     def _speed_in(self, section: Section) -> float:
         # While practising, the speed is one step higher than what has worked.
-        return section.speed if self._practise else min(section.clean or section.speed, section.speed)
+        return section.speed if self.practise else min(section.clean or section.speed, section.speed)
 
     def _target_speed(self, pace: float) -> float:
         """As fast as this section allows, but slow enough for all that come after it."""

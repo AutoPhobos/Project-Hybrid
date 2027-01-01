@@ -129,11 +129,29 @@ def test_without_sides_the_same_cars_would_touch(arena, monkeypatch):
 
 def test_nothing_is_learned_in_a_battle(arena):
     def speeds():
-        return [[(s.speed, s.limit, s.length) for s in session.store.last_used().sections] for session in arena.cars]
+        tracks = [session.store.last_used() for session in arena.cars]
+        return [[(s.speed, s.limit, s.length) for s in t.sections] + [t.best_lap] for t in tracks]
 
     before = speeds()
     arena.battle()
     assert speeds() == before
+
+
+def test_misread_tiles_do_not_end_a_battle(arena):
+    """Only a practising car learns the track again when laps don't fit."""
+    notification = arena.cars[0].sim_car._notification
+
+    def misread():
+        data = bytearray(notification())
+        if arena.cars[0].sim_car.piece_number in (2, 9):
+            data[12] = 0x09  # the same two pieces in every lap
+        return bytes(data)
+
+    arena.telemetry()
+    arena.cars[0].sim_car._notification = misread
+    battle = arena.battle()
+    assert battle.result.endswith("after 6 laps")
+    assert arena.touched == 0
 
 
 def test_a_car_that_leaves_the_track_loses(arena):

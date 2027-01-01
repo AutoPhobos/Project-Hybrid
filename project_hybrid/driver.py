@@ -144,7 +144,7 @@ class Driver:
         passed = self.racer.on_tile(tile, now)
         if passed is not None:
             self._optimiser.passed(passed)
-        if self.racer.lost and not self._confirmed:
+        if self.racer.lost and not self._confirmed and self.racer.practise:
             self._recorder.discard()  # a part of this lap was fast, so its times are useless
             self._learn_again("This is another track, learning it")
 
@@ -261,6 +261,9 @@ class Driver:
         self._confirmed = True
 
     def _race_lap(self, lap: Lap) -> None:
+        if not self.racer.practise:
+            self.racer.start_lap()  # a battle does not stop to learn the track again
+            return
         allowed = max(MAX_MISREAD, len(self.track.sections) * MAX_MISREAD_SHARE)
         misread = self.racer.misread
         fits = self.racer.lap_fits and len(misread) <= allowed
