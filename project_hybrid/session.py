@@ -6,7 +6,7 @@ from pathlib import Path
 from project_hybrid.connection import BleLink, CarConnection, SimLink
 from project_hybrid.controller import Controller
 from project_hybrid.recorder import Recorder
-from project_hybrid.settings import Settings
+from project_hybrid.settings import DEFAULT_TRAINING, Settings, load_training
 from project_hybrid.tiles import TileType
 from project_hybrid.trackmap import TrackStore
 
@@ -18,12 +18,20 @@ class Session:
         self.settings = settings
         self.data_folder = data_folder
         self.controller = Controller(settings, tiles, self._store(False), on_event=self._log_event)
+        self.trainings = load_training()
+        self.set_training(DEFAULT_TRAINING)
         self.simulated = False
         self._connection: CarConnection | None = None
         self._recorder: Recorder | None = None
         self._starting: asyncio.Task | None = None  # connecting or starting; stop cancels it
         self._closing: asyncio.Task | None = None  # disconnecting; nothing cancels it
         self._close_lock = asyncio.Lock()
+
+    def set_training(self, name: str) -> None:
+        """Takes effect at the next start."""
+        if name in self.trainings:
+            self.training = name
+            self.controller.training = self.trainings[name]
 
     def begin_connect(self, simulated: bool) -> None:
         self._begin(self._connect(simulated))
@@ -68,6 +76,8 @@ class Session:
             "car": connection.link.name if connection else None,
             "simulated": self.simulated,
             "busy": self.busy,
+            "training": self.training,
+            "trainings": list(self.trainings),
             "log_file": self._recorder.path.name if self._recorder else None,
         }
 

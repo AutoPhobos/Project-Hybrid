@@ -2,18 +2,19 @@
 
 from project_hybrid.controller import Controller
 from project_hybrid.protocol import SEND_INTERVAL_S
-from project_hybrid.settings import Settings
+from project_hybrid.settings import Settings, load_training
 from project_hybrid.simcar import SimCar
 from project_hybrid.tiles import load_tiles
 from project_hybrid.trackmap import TrackStore
 
 
 class Simulation:
-    def __init__(self, folder, car=None, **settings):
+    def __init__(self, folder, car=None, training="normal", **settings):
         self.now = 1000.0
         self.car = car or SimCar()
         self.store = TrackStore(folder)
         self.controller = Controller(Settings(**settings), load_tiles(), self.store, clock=lambda: self.now)
+        self.controller.training = load_training()[training]
         self.top_throttle = 0
         self.run(0.5)  # the first telemetry arrives
 

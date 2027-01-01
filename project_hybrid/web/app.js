@@ -3,6 +3,7 @@ const $ = (id) => document.getElementById(id);
 const IDLE = 'Put the car on the track and press Start.';
 const MODES = {
   'looking for start/finish': 'Driving slowly to find start/finish',
+  'finding its place': 'Finding its place on the known track',
   learning: 'Learning the track with slow laps',
   racing: 'Racing',
 };
@@ -19,11 +20,12 @@ function open() {
     setTimeout(open, 1000);
   };
 }
-function send(action) {
+function send(action, more = {}) {
   const simulated = document.querySelector('[name=source]:checked').value === 'simulated';
-  if (socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify({ action, simulated }));
+  if (socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify({ action, simulated, ...more }));
 }
-for (const action of ['start', 'stop', 'connect', 'disconnect', 'reset_speeds']) $(action).onclick = () => send(action);
+for (const action of ['start', 'stop', 'connect', 'disconnect', 'track_changed', 'reset_speeds']) $(action).onclick = () => send(action);
+$('training').onchange = () => send('training', { mode: $('training').value });
 
 // Space always stops. It must never press the focused button, so both events are swallowed.
 for (const type of ['keydown', 'keyup']) {
@@ -58,7 +60,11 @@ function show(state) {
   $('stop').disabled = false;
   $('connect').disabled = connected || state.busy;
   $('disconnect').disabled = !connected;
-  $('reset_speeds').disabled = state.driving;
+  $('reset_speeds').disabled = $('track_changed').disabled = state.driving;
+  $('training').disabled = state.driving || state.busy;
+  when('training', [state.trainings, state.training], ([names, chosen]) => {
+    $('training').replaceChildren(...names.map((name) => new Option(name, name, false, name === chosen)));
+  });
   $('source').disabled = connected || state.busy;
   if (connected) document.querySelector(`[value=${state.simulated ? 'simulated' : 'real'}]`).checked = true;
 

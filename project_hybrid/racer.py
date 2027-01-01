@@ -15,16 +15,18 @@ OVERDUE_MINIMUM = 1.5  # s
 
 
 class Racer:
-    """Create one at the moment the car crosses the line."""
+    """Create one at the moment the car enters a section."""
 
-    def __init__(self, track: TrackMap, settings: Settings, now: float):
+    def __init__(self, track: TrackMap, settings: Settings, now: float, index: int = 0):
         self.track = track
-        self.index = 0  # the section the car is in
+        self.index = index  # the section the car is in
         self.lost = False  # the tiles do not fit the map: slow until the next start/finish
         self.last_seen = now  # when the car last reported a tile
         self._settings = settings
         self._entered = now
-        self._speed_at_entry = self.section.speed
+        # Seconds in each section on the first pass, as expected from the map and as measured.
+        self.expected: list[float] = []
+        self.measured: list[float] = []
 
     @property
     def section(self) -> Section:
@@ -35,8 +37,11 @@ class Racer:
         sections = self.track.sections
         following = (self.index + 1) % len(sections)
         if not self.lost and sections[following].tile == tile:
+            if len(self.expected) < len(sections):
+                self.expected.append(self._expected_duration())
+                self.measured.append(now - self._entered)
             self.section.measured_duration = round(now - self._entered, 3)
-            self.section.measured_throttle = self._speed_at_entry
+            self.section.measured_throttle = self.section.speed
             self.index = following
         elif tile == START_TILE:
             self.index = 0  # the line is the one place we always recognise
@@ -44,7 +49,6 @@ class Racer:
         else:
             self.lost = True
         self._entered = now
-        self._speed_at_entry = self.section.speed
 
     def throttle(self, now: float) -> int:
         if self.lost:

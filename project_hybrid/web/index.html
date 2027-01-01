@@ -15,6 +15,7 @@
       <label><input type="radio" name="source" value="real" checked> Real car</label>
       <label><input type="radio" name="source" value="simulated"> Simulation</label>
     </fieldset>
+    <label>Training <select id="training"></select></label>
     <p id="car">Not connected</p>
     <p id="battery" title="The battery scale is an estimate and not confirmed."></p>
     <button id="connect" class="quiet" title="Connects without driving. Push the car by hand to check the tile codes.">Connect and listen</button>
@@ -67,6 +68,7 @@
           <tbody id="rows"></tbody>
         </table>
       </div>
+      <button id="track_changed" class="quiet">I changed the track</button>
       <button id="reset_speeds" class="quiet">Reset speeds and limits</button>
     </section>
   </main>

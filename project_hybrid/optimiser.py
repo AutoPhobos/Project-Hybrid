@@ -1,4 +1,10 @@
-"""The optimiser: a little faster every clean lap, and it remembers where that was too much."""
+"""The optimiser: faster every clean lap, and it remembers where that was too much.
+
+The steps are big while nothing is known about a section. Once the car has left the
+track there, each step goes only half of the way to the limit.
+"""
+
+import math
 
 from project_hybrid.settings import Settings
 from project_hybrid.tiles import TileType, is_straight
@@ -6,23 +12,27 @@ from project_hybrid.trackmap import TrackMap
 
 
 class Optimiser:
-    """Changes section.speed and section.limit of a track. Saving is up to the caller."""
+    """Changes speed, limit and clean of the sections. Saving is up to the caller."""
 
-    def __init__(self, track: TrackMap, settings: Settings, tiles: dict[int, TileType]):
+    def __init__(self, track: TrackMap, settings: Settings, tiles: dict[int, TileType], slowest: int):
+        """slowest: no section ever gets less throttle than this."""
         self.track = track
         self._settings = settings
         self._tiles = tiles
+        self._slowest = slowest
 
     def clean_lap(self) -> bool:
-        """Raise every section by one small step. Returns False if all are at their maximum."""
+        """Raise every section by one step. Returns False if all are at their maximum."""
         raised = False
         for section in self.track.sections:
             straight = is_straight(section.tile, self._tiles)
             step = self._settings.straight_step if straight else self._settings.curve_step
             maximum = self._settings.throttle_cap
+            section.clean = max(section.clean or 0, section.speed)
             if section.limit is not None:
                 maximum = min(maximum, section.limit)
-            speed = min(section.speed + step, maximum)
+                step = min(step, math.ceil((maximum - section.speed) / 2))
+            speed = min(section.speed + max(step, 0), maximum)
             raised = raised or speed > section.speed
             section.speed = speed
         return raised
@@ -46,6 +56,8 @@ class Optimiser:
             lowered.append(after)
         for number in lowered:
             section = sections[number]
-            section.limit = max(section.speed - self._settings.step_back, self.track.learn_throttle)
-            section.speed = section.limit
+            section.limit = max(section.speed - self._settings.step_back, self._slowest)
+            # Go back to what worked. If even that was too fast this time, forget it.
+            section.clean = min(section.clean or section.limit, section.limit)
+            section.speed = section.clean
         return lowered
