@@ -10,16 +10,21 @@ from collections.abc import Callable
 from dataclasses import replace
 
 from project_hybrid import protocol
-from project_hybrid.driver import Driver
+from project_hybrid.driver import LEARN_ALONE, Driver
 from project_hybrid.safety import Watchdog
 from project_hybrid.settings import Settings, Training
 from project_hybrid.tiles import TileType, describe_tile, is_straight
 from project_hybrid.trackmap import TrackStore
+from project_hybrid.traffic import Position
 
 
 # After leaving the track in a learning lap, the next try is this much slower,
 # but never slower than learn_throttle in settings.toml.
 LEARN_STEP_BACK = 4
+
+# Without a tile for this long, the other cars treat this one as an obstacle.
+# It gets its own stop a bit later, see no_tile_seconds.
+MISSING_SECONDS = 0.5
 
 
 class Controller:
@@ -45,6 +50,9 @@ class Controller:
         self.recent_tiles = deque(maxlen=12)  # newest last
         self._clock = clock
         self._on_event = on_event
+        # The garage sets these two when there are several cars.
+        self.traffic_ceiling: Callable[[], int | None] = lambda: None
+        self.on_stop: Callable[[], None] = lambda: None
         self._learn_reduction = 0
         self._track_changed = False  # True: do not trust the last track at the next start
         self._watchdog: Watchdog | None = None
@@ -55,19 +63,15 @@ class Controller:
     def has_telemetry(self) -> bool:
         return self._clock() - self._telemetry_time <= self.settings.no_telemetry_seconds
 
-    def use_store(self, store: TrackStore) -> None:
-        """Switch between the real and the simulated car: forget everything about the other one."""
-        self.store = store
-        self.driver = None
-        self._telemetry = None
-        self._telemetry_time = float("-inf")
-        self.recent_tiles.clear()
-
-    def start(self) -> None:
+    def start(self, alone: bool = True) -> None:
+        """alone: no other car is on the track. Only then may the car learn a new track."""
         if self.driving:
             return
         if not self.has_telemetry:
             raise RuntimeError("the car is connected but sends no data")
+        known_track = None if self._track_changed else self.store.last_used()
+        if not known_track and not alone:
+            raise RuntimeError(LEARN_ALONE)
         now = self._clock()
         settings = self.training.apply(self.settings)
         slowest = self.settings.learn_throttle
@@ -79,7 +83,8 @@ class Controller:
             now,
             self.event,
             slowest=slowest,
-            known_track=None if self._track_changed else self.store.last_used(),
+            known_track=known_track,
+            may_learn=alone,
         )
         self._track_changed = False
         self._watchdog = Watchdog(self.settings, now)
@@ -87,10 +92,29 @@ class Controller:
         self.event("Started")
 
     def stop(self, reason: str) -> None:
+        was_driving = self.driving
         self.driving = False
         self.throttle = 0
         self.stop_reason = reason
         self.event(f"Stopped: {reason}")
+        if was_driving:
+            self.on_stop()
+
+    def position(self, number: int) -> Position | None:
+        """Where the car is on the map, for the other cars. None = it does not know."""
+        racer = self.driver.racer if self.driver else None
+        if not racer or racer.lost:
+            return None
+        now = self._clock()
+        tiles = tuple(section.tile for section in racer.track.sections)
+        return Position(
+            number,
+            tiles,
+            share=racer.lap_share(now),
+            lap_time=racer.expected_lap_time(),
+            throttle=self.throttle,
+            standing=now - racer.last_seen > MISSING_SECONDS,
+        )
 
     def _left_track(self) -> None:
         if self.driver.racer:
@@ -127,7 +151,10 @@ class Controller:
                     self._left_track()
                 return protocol.stop_command()
             # The cap is applied here, last, so no driving code can get around it.
-            self.throttle = max(0, min(self.driver.throttle(now), self.settings.throttle_cap))
+            wanted = max(0, min(self.driver.throttle(now), self.settings.throttle_cap))
+            ceiling = self.traffic_ceiling()
+            self.throttle = wanted if ceiling is None else max(0, min(wanted, ceiling))
+            self.driver.sent(self.throttle, wanted, now)
             return protocol.build_command(throttle=self.throttle)
         except Exception as error:
             self.stop(f"error in the driver: {error!r}")

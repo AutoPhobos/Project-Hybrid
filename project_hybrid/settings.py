@@ -28,6 +28,7 @@ class Settings:
     straight_step: int = 2
     curve_step: int = 1
     step_back: int = 3
+    min_gap_seconds: float = 1.5  # between two cars on the same track
     port: int = 8000
 
     def __post_init__(self):

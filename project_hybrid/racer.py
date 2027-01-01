@@ -22,6 +22,9 @@ class Racer:
         self.index = index  # the section the car is in
         self.lost = False  # the tiles do not fit the map: slow until the next start/finish
         self.last_seen = now  # when the car last reported a tile
+        self.held_up = False  # another car was in the way in this section
+        self.was_held_up = False  # ... or in an earlier one
+        self._last_slowed = now
         self._settings = settings
         self._entered = now
         # Seconds in each section on the first pass, as expected from the map and as measured.
@@ -40,8 +43,9 @@ class Racer:
             if len(self.expected) < len(sections):
                 self.expected.append(self._expected_duration())
                 self.measured.append(now - self._entered)
-            self.section.measured_duration = round(now - self._entered, 3)
-            self.section.measured_throttle = self.section.speed
+            if not self.held_up:  # otherwise the time says nothing about this throttle
+                self.section.measured_duration = round(now - self._entered, 3)
+                self.section.measured_throttle = self.section.speed
             self.index = following
         elif tile == START_TILE:
             self.index = 0  # the line is the one place we always recognise
@@ -49,6 +53,15 @@ class Racer:
         else:
             self.lost = True
         self._entered = now
+        self.held_up = False
+
+    def sent(self, throttle: int, wanted: int, now: float) -> None:
+        """Call with every command: what the car got, and what throttle() had asked for."""
+        if throttle < wanted:
+            self.held_up = self.was_held_up = True
+            # With half the throttle, time counts only half for the estimated place.
+            self._entered += (now - self._last_slowed) * (1 - throttle / wanted)
+        self._last_slowed = now
 
     def throttle(self, now: float) -> int:
         if self.lost:
@@ -65,7 +78,16 @@ class Racer:
 
     def overdue(self, now: float) -> bool:
         limit = max(OVERDUE_MINIMUM, self._expected_duration() * OVERDUE_FACTOR)
-        return not self.lost and now - self._entered > limit
+        return not self.lost and not self.held_up and now - self._entered > limit
+
+    def lap_share(self, now: float) -> float:
+        """Estimated place on the track, 0 to 1."""
+        durations = [section.duration for section in self.track.sections]
+        done = sum(durations[: self.index]) + durations[self.index] * self.progress(now)
+        return done / sum(durations) % 1
+
+    def expected_lap_time(self) -> float:
+        return sum(s.measured_duration * s.measured_throttle / s.speed for s in self.track.sections)
 
     def _expected_duration(self) -> float:
         """Assumes that twice the throttle means twice the speed.

@@ -4,9 +4,9 @@ A Windows app in Python that drives a Carrera HYBRID car by itself over Bluetoot
 
 > Hobby project, not connected to Carrera or Stadlbauer Marketing + Vertrieb GmbH. "Carrera" and "HYBRID" are their trademarks.
 
-![The dashboard with the simulated car](docs/dashboard.png)
+![The dashboard with three simulated cars](docs/dashboard.png)
 
-*The dashboard, driving the simulated car.*
+*The dashboard, driving three simulated cars.*
 
 ## Status
 
@@ -14,6 +14,7 @@ A Windows app in Python that drives a Carrera HYBRID car by itself over Bluetoot
 
 - One button: connect, learn the track with slow laps, race, get faster every clean lap
 - Slows down before curves, and remembers where the car left the track
+- Several cars at once, each with its own speeds, keeping their distance
 - Stop button, spacebar and automatic stops when something goes wrong
 - Live dashboard with track, lap times, battery and log
 - Simulated car, so you can try it all without hardware
@@ -44,7 +45,7 @@ git pull
 
 1. Close the Carrera app and switch the car on. Only one Bluetooth connection is possible at a time.
 2. Clear the floor around the track and put the car on it, pointing in the driving direction.
-3. Choose **Real car** and press **Start**. Keep a hand on the spacebar, which stops the car.
+3. Choose **Real cars** and press **Start**. It looks for cars for a few seconds and then drives. Keep a hand on the spacebar, which stops the car.
 4. **Test the stop button and the spacebar in the first lap.**
 5. Find out what happens without commands: while the car drives slowly in its learning laps, switch Bluetooth off in Windows. Be ready to catch the car. Nobody knows yet whether it stops by itself.
 
@@ -60,6 +61,18 @@ Press Stop before you lift the car off. Otherwise the app thinks it left the tra
 The car also stops when you close the dashboard, reload the page or press Ctrl+C. Closing the black window should stop it too, but that is not tested yet.
 
 It stops by itself when the car sends no data for 1 second, reads no track tile for 3 seconds, or stays in one section much too long.
+
+## Several cars
+
+1. Let **one car learn the track alone** first. On a new track, the app refuses to start several cars.
+2. Press Stop, put all cars on the track, in the same direction and well apart, and switch them on.
+3. Press **Find cars**, tick the ones that should drive, and press Start.
+
+- All cars start together. **Whatever stops one car stops all of them**, because it may be in the way.
+- Every car has its own speeds and limits. A car that is new on a known track starts a bit slower than the one that learned it.
+- A car that gets too close to another one slows down. This works with estimated places, so it avoids most collisions, not all. To change the distance, add for example `min_gap_seconds = 2.0` to `config/settings.toml` (normally 1.5).
+- A lap in which a car was held up does not make it faster. Cars train best alone.
+- Click the name of a car to see its laps, log and speeds.
 
 ## Train faster
 
@@ -86,6 +99,7 @@ More tips:
 
 | Problem | What to do |
 |---|---|
+| One of several cars is not found | Switch it off and on, wait a moment and press Find cars again |
 | "No car found" | Switch the car on, close the Carrera app on your phone, switch Bluetooth on in Windows |
 | The car does not move | Raise `learn_throttle` and `learn_throttle_max` in `config/settings.toml` |
 | It is too fast in the first laps | Lower `learn_throttle` |
@@ -138,7 +152,9 @@ project_hybrid/trackmap.py   laps, sections, the learned track as a file in trac
 project_hybrid/racer.py      race mode: where is the car, when to slow down
 project_hybrid/optimiser.py  raises the speed per section, remembers the limits
 project_hybrid/driver.py     learns first, then races
-project_hybrid/session.py    ties connection, controller and log file together
+project_hybrid/session.py    one car: connection, controller and log file
+project_hybrid/garage.py     all cars: find, start together, stop together
+project_hybrid/traffic.py    keeps the cars apart
 project_hybrid/server.py     dashboard server, project_hybrid/web/ is the page
 project_hybrid/recorder.py   writes logs/, log_report.py summarises a log
 config/settings.toml         throttle cap, safety timeouts

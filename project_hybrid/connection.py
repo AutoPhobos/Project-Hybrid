@@ -6,7 +6,9 @@ about driving: it asks next_command() what to send.
 """
 
 import asyncio
+import hashlib
 from collections.abc import Callable
+from dataclasses import dataclass
 from typing import Protocol
 
 from bleak import BleakClient, BleakScanner
@@ -14,8 +16,12 @@ from bleak import BleakClient, BleakScanner
 from project_hybrid import protocol
 from project_hybrid.simcar import SimCar
 
-SCAN_SECONDS = 10
+FIND_SECONDS = 4  # s; the whole time is used, because there may be another car
+SCAN_SECONDS = 10  # s; at most, when looking for one particular car
 WRITE_TIMEOUT = 0.5
+NOT_FOUND = (
+    "No car found. Switch the car on, close the Carrera app on your phone and check that Bluetooth is on."
+)
 RECONNECT_DELAYS = (0.5, 1, 2, 4)  # s; the last one repeats
 
 
@@ -23,9 +29,28 @@ class CarNotFound(Exception):
     pass
 
 
-class Link(Protocol):
-    name: str | None
+@dataclass(frozen=True)
+class Car:
+    id: str  # names the folder with its speeds; contains no Bluetooth address
+    name: str
+    address: str | None  # None = simulated
 
+
+async def find_cars() -> list[Car]:
+    """All cars that are switched on and not connected to anything."""
+    found = await BleakScanner.discover(timeout=FIND_SECONDS, return_adv=True)
+    cars = []
+    for device, advertisement in found.values():
+        name = advertisement.local_name or device.name or ""
+        if name.startswith(protocol.DEVICE_NAME_PREFIX):
+            car_id = hashlib.sha256(device.address.upper().encode()).hexdigest()[:8]
+            cars.append(Car(car_id, name, device.address))
+    if not cars:
+        raise CarNotFound(NOT_FOUND)
+    return sorted(cars, key=lambda car: (car.name, car.id))
+
+
+class Link(Protocol):
     async def open(self, on_data: Callable[[bytes], None], on_closed: Callable[[], None]) -> None: ...
     async def write(self, frame: bytes) -> None: ...
     async def close(self) -> None: ...
@@ -34,24 +59,14 @@ class Link(Protocol):
 class BleLink:
     """A real car."""
 
-    def __init__(self):
-        self.name: str | None = None
+    def __init__(self, address: str):
+        self._address = address
         self._client: BleakClient | None = None
 
     async def open(self, on_data, on_closed):
-        # After a drop, only go back to the same car.
-        wanted = self.name
-
-        def is_car(device, advertisement):
-            name = advertisement.local_name or device.name or ""
-            return name == wanted if wanted else name.startswith(protocol.DEVICE_NAME_PREFIX)
-
-        device = await BleakScanner.find_device_by_filter(is_car, timeout=SCAN_SECONDS)
+        device = await BleakScanner.find_device_by_address(self._address, timeout=SCAN_SECONDS)
         if device is None:
-            raise CarNotFound(
-                "No car found. Switch the car on, close the Carrera app on your phone "
-                "and check that Bluetooth is on."
-            )
+            raise CarNotFound(NOT_FOUND)
         client = BleakClient(device, disconnected_callback=lambda _: on_closed())
         try:
             await client.connect()
@@ -60,7 +75,6 @@ class BleLink:
             await client.disconnect()
             raise
         self._client = client
-        self.name = wanted or device.name or protocol.DEVICE_NAME_PREFIX
 
     async def write(self, frame):
         await self._client.write_gatt_char(protocol.WRITE_UUID, frame, response=False)
@@ -74,9 +88,8 @@ class BleLink:
 class SimLink:
     """The simulated car, running in real time."""
 
-    def __init__(self, car: SimCar | None = None):
-        self.name = "Simulated car"
-        self.car = car or SimCar()
+    def __init__(self, car: SimCar):
+        self.car = car
         self._task: asyncio.Task | None = None
 
     async def open(self, on_data, on_closed):
