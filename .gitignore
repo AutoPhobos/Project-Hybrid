@@ -28,3 +28,8 @@ dashboard.json
 .idea/
 Thumbs.db
 desktop.ini
+
+# Made by tools/car_model
+*.blend
+*.blend1
+.venv-model/
