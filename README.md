@@ -79,28 +79,28 @@ It stops by itself when the car sends no data for 1 second, reads no track tile 
 
 ## Battle
 
-Two cars start side by side, chase each other and overtake. On the real track they have overtaken each other, but also left the track often. The changes against that are **only tested in the simulation so far**.
+Two cars start side by side, chase each other and overtake. On the real track they have overtaken each other up to seven times in one battle, but they slowed down a lot for it, attacked from far away, and sometimes left the track. The changes against that are **only tested in the simulation so far**.
 
 1. **Training:** let each car drive alone for some minutes, until it has got faster.
 2. Choose **Battle** at the top. Put one car alone on the track and press **Steering test** next to its name. It takes two to three minutes. Do the same with the other car. You need this only once per car.
 3. Tick both cars and choose the number of laps. Put them side by side, just before start/finish: the lower number on the left.
-4. Press Start. The lights go out, both cars roll to the line, and then the race begins.
+4. Press Start. The lights go out, and one car gets away half a second earlier than the other one. Which one is different every time. So they don't drive side by side for long.
 
-**How they overtake.** The car behind comes closer and attacks as soon as the track allows it. It goes to one side, the other car keeps to the other side and gives way, and then both go back to the racing line. The dashboard shows which move it is:
+**How they overtake.** The car behind first closes up, until it is about half a car length behind the other one. Only then it attacks, as soon as the track allows it. It goes to one side, the other car keeps to the other side and gives way a bit, and then both go back to the racing line. From so close it does not take much to get past, so both cars stay fast. The dashboard shows which move it is:
 
 - **On the inside** of a long curve, the shorter way
 - **Around the outside** of a long curve. Every second attack in a curve
 - **On the straight**
 
-Often the car that was overtaken strikes back at once. In the simulation there are about 10 overtaking moves in 6 laps. For longer chases between them, raise `battle_rest` in `config/settings.toml`.
+Often the car that was overtaken strikes back at once. In the simulation there are about 10 overtaking moves in 6 laps. For longer chases between them, raise `battle_rest` in `config/settings.toml`. How close the car behind follows is `battle_gap`: 16 cm from the middle of one car to the middle of the other. If they touch, raise it to 20.
 
 Good to know:
 
-- While the cars are side by side, they take curves with 43 at most. At the side of the track a car holds much less speed than in the middle: our car left the track there at 55 to 70.
+- While the cars are side by side, they take curves with 47 at most. At the side of the track a car holds much less speed than in the middle: our car left the track there at 56 to 70, but not at 45 to 55.
 - A car only drives a line that it has completed laps with. If you choose another one, it takes its fastest line, and the log says so. So let each car train the line first that you want to see in the battle.
 - The car in front drives a bit slower, so that there is always something to see. In the last lap nobody waits any more. For a race without waiting, set `battle_ease = 0` in `config/settings.toml`.
 - If one car has learned higher speeds, it holds back, except in the last lap.
-- In a battle the cars use 95 % of their learned speeds, and learn nothing. Whoever leaves the track loses, both cars stop, and the next battle is 5 % slower until you restart the app.
+- In a battle the cars use 95 % of their learned speeds, and don't get faster. But if a car leaves the track while it is on the racing line, the speed in that curve is lowered for good, as in training. Whoever leaves the track loses, both cars stop, and the next battle is 5 % slower until you restart the app.
 
 **What the steering test does.** Two cars only fit next to each other if each one keeps to its side. But a car does not report where it is across the track. So it drives one lap steering to the right and one to the left. On the inside of a curve the way is shorter, and that shows how many centimetres it has moved. The app raises the steering until it is about 2.5 cm, and tries a weaker lane keeping if needed.
 

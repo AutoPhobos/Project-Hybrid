@@ -6,7 +6,7 @@ import random
 import pytest
 
 from project_hybrid import garage as garage_module
-from project_hybrid.battle import Battle
+from project_hybrid.battle import INSIDE, Battle
 from project_hybrid.garage import Garage
 from project_hybrid.line import LineChoice
 from project_hybrid.protocol import ASSIST_HIGH, ASSIST_MEDIUM, SEND_INTERVAL_S
@@ -17,8 +17,8 @@ from project_hybrid.tiles import load_tiles
 from project_hybrid.traffic import SIDE_SPEED, Position
 
 CAR_LENGTH, CAR_WIDTH = 0.10, 0.045  # m, roughly
-RIGHT = Piece(0x04, 0.36, 0.75, turn=1)
-LEFT = Piece(0x03, 0.36, 0.75, turn=-1)
+RIGHT = Piece(0x04, 0.36, 0.85, turn=1)
+LEFT = Piece(0x03, 0.36, 0.85, turn=-1)
 OUR_TRACK = (START, RIGHT, LEFT, STRAIGHT, *[RIGHT] * 4, LEFT, STRAIGHT, STRAIGHT, *[RIGHT] * 3)
 TURNS = [piece.turn for piece in OUR_TRACK]
 
@@ -36,6 +36,7 @@ class Arena:
         self.touched = 0
         self.biggest_change = 0
         self.beside = 0  # commands during which the cars were next to each other
+        self.apart = None  # s after the start until they were not
 
         async def nothing():
             pass
@@ -52,7 +53,7 @@ class Arena:
         for session in cars:
             for data in session.sim_car.step(0.1):
                 session.controller.on_data(data)
-        start = self.now
+        self.started = start = self.now
         while self.now < start + seconds and self.garage.driving:
             before = [session.controller.throttle for session in cars]
             for session in cars:
@@ -72,6 +73,8 @@ class Arena:
         if abs(ahead) < CAR_LENGTH:
             self.beside += 1
             self.touched += abs(a.place - b.place) * EDGE < CAR_WIDTH
+        elif self.apart is None:
+            self.apart = self.now - self.started
 
     def telemetry(self):
         for session in self.cars:
@@ -115,6 +118,7 @@ def test_cars_overtake_without_touching(arena):
     assert arena.beside > 50  # they really were side by side
     assert arena.touched == 0
     assert arena.biggest_change <= 10  # no abrupt throttle
+    assert arena.apart < 5  # s after the start, they are no longer next to each other
     assert not any(session.sim_car.off_track for session in arena.cars)
     # Both show who has won, and why they stopped.
     assert {session.controller.stop_reason for session in arena.cars} == {battle.result}
@@ -249,29 +253,41 @@ class Plan:
         return [self.battle.orders(number, positions, self.now) for number in (1, 2)]
 
 
-def test_start_side_by_side_and_slowly():
+def test_start_side_by_side():
     plan = Plan()
-    assert [(o.place, o.ceiling) for o in plan.orders(None, None)] == [(-1, 20), (1, 20)]
-    assert [(o.place, o.ceiling) for o in plan.orders(0.1, None)] == [(-1, 20), (1, 20)]  # waits for car 2
+    plan.battle._front = 2
+    left, right = plan.orders(None, None)
+    assert (left.place, right.place) == (-1, 1)
+    assert (left.roll, right.roll) == (0, 35)  # car 2 gets away better ...
+    assert [o.roll for o in plan.orders(None, None)] == [35, 35]  # ... but only a bit
+    assert [o.ceiling for o in plan.orders(0.1, None)] == [35, 35]  # car 1 waits for car 2
     left, right = plan.orders(0.2, 0.1)
     assert (left.place, right.place) == (-1, 1)
     assert left.ceiling is right.ceiling is None
     assert plan.events == ["Go!"]
+    assert plan.battle._front == 2
 
 
-def chasing():
+def test_who_is_far_enough_in_front_after_the_start_stays_there():
     plan = Plan()
+    plan.battle._front = 2
+    plan.orders(1.2, 0.5)
+    assert plan.battle._front == 1
+
+
+def chasing(**options):
+    plan = Plan(**options)
     plan.battle._front = 1
     plan.orders(0.2, 0.1)
-    plan.orders(1.5, 0.5)
+    plan.orders(1.5, 0.8)
     assert plan.battle.phase == "chase"
     return plan
 
 
 def test_car_in_front_waits_and_the_one_behind_keeps_its_distance():
     plan = chasing()
-    near = plan.orders(3, 2.3)
-    far = plan.orders(5, 2.5)
+    near = plan.orders(3, 2.4)
+    far = plan.orders(5, 4.1)
     assert near[0].place is near[1].place is None  # both on the racing line
     assert far[0].pace < near[0].pace < near[1].pace
     assert near[1].ceiling < far[1].ceiling
@@ -293,10 +309,10 @@ def test_nobody_waits_in_the_last_lap_or_without_ease():
 
 def test_faster_car_holds_back():
     plan = chasing()
-    _, rear = plan.orders(3, 2.3)
-    front, _ = plan.orders(3.1, 2.4)
+    _, rear = plan.orders(3, 2.6)
+    front, _ = plan.orders(3.1, 2.7)
     plan.learned = {1: 90, 2: 60}
-    slower, same = plan.orders(3.2, 2.5)
+    slower, same = plan.orders(3.2, 2.8)
     assert slower.pace == pytest.approx(front.pace * 60 / 90)
     assert same.pace == rear.pace
 
@@ -305,11 +321,14 @@ def test_attack_on_the_inside_of_a_long_curve():
     plan = chasing()
     plan.always(1)
     plan.battle._rest = 0
-    plan.orders(2.6, 1.6)  # the four right curves begin at 4
+    plan.orders(2.6, 1.8)  # the four right curves begin at 4, but car 2 is not close enough yet
+    assert plan.battle.phase == "chase"
+    plan.orders(2.7, 2.1)
     assert plan.battle.phase == "overtake"
-    first, second = plan.orders(2.9, 2.0)
+    first, second = plan.orders(2.9, 2.4)
     assert (first.place, second.place) == (-1, 1)
     assert first.pace < second.pace  # gives way
+    assert first.curve_speed > 0.8 * second.curve_speed  # but not much
     plan.orders(5, 5.2)
     assert plan.battle.overtakes == 0  # not clear yet
     plan.orders(5.5, 6.5)
@@ -321,11 +340,11 @@ def test_attack_around_the_outside():
     plan = chasing()
     plan.always(1)
     plan.battle._rest = 0
-    inside = plan.orders(2.6, 1.6)[0].pace
+    inside = plan.orders(2.6, 2.1)[0].pace
     plan = chasing()
     plan.always(0)
     plan.battle._rest = 0
-    first, second = plan.orders(2.6, 1.6)
+    first, second = plan.orders(2.6, 2.1)
     assert (first.place, second.place) == (1, -1)
     assert first.pace < inside  # the attacker has the longer way, so this takes more
     assert plan.battle.attack() == "Car 2 attacks around the outside"
@@ -334,10 +353,10 @@ def test_attack_around_the_outside():
 def test_attack_on_the_straight():
     plan = chasing()
     plan.orders(8, 7.3)
-    plan.orders(9.3, 8.4)
+    plan.orders(8.6, 8.0)
     plan.battle._rest = 0
     plan.battle._turns = [0 if piece < 11 else turn for piece, turn in enumerate(TURNS)]
-    first, second = plan.orders(8.8, 8.1)  # the long curve at 11 is still too far away
+    first, second = plan.orders(8.7, 8.1)  # the long curve at 11 is still too far away
     assert plan.battle.attack() == "Car 2 attacks on the straight"
     assert (first.place, second.place) == (-1, 1)  # inside of the curve behind the straight
 
@@ -347,7 +366,7 @@ def test_overtaken_car_can_strike_back_at_once():
         plan = chasing()
         plan.always(chance)
         plan.battle._rest = 0
-        plan.orders(2.6, 1.6)
+        plan.orders(2.6, 2.1)
         plan.orders(5.5, 6.5)
         assert plan.battle.overtakes == 1
         if rest:
@@ -368,7 +387,7 @@ def test_every_track_has_a_place_to_attack(turns):
 def test_attack_that_does_not_work_ends():
     plan = chasing()
     plan.battle._rest = 0
-    plan.orders(2.6, 1.6)
+    plan.orders(2.6, 2.1)
     for step in range(1, 40):
         plan.orders(2.6 + step / 2, 2.3 + step / 2)  # car 2 never gets past
     first, second = plan.orders(23, 22.8)
@@ -462,11 +481,11 @@ def test_line_of_the_dashboard_stays_for_the_speeds(arena):
 
 
 def test_slow_in_curves_while_side_by_side(arena):
-    """Our real car left the track at the side with 55 to 70, but not with 45."""
+    """Our real car left the track at the side with 56 to 70, but not with 45 to 55."""
     for session in arena.cars:  # as after a long training
         track = session.store.last_used()
         for section in track.sections:
-            section.speed = section.clean = 62
+            section.speed = section.clean = 70
         session.store.save(track)
     fastest = {"side": 0, "line": 0}
     look = arena._look
@@ -548,3 +567,79 @@ def test_the_whole_way_with_the_simulated_cars_of_the_dashboard(tmp_path, monkey
     arena.garage.selected = {session.car.id for session in arena.cars}
     assert "after 6 laps" in arena.battle().result
     assert arena.garage.battle.overtakes >= 4
+
+
+def test_attack_only_from_right_behind():
+    """Nobody overtakes from far away: first close up, then make the move."""
+    for gap, closest in ((16, 23.2), (30, 37.2)):
+        plan = chasing(gap=gap)
+        plan.battle._rest = 0
+        plan.battle._next_move = lambda place: (INSIDE, 1)
+        plan.orders(2.6, 2.6 - (closest + 1) / 36)
+        assert plan.battle.phase == "chase"
+        plan.orders(2.7, 2.7 - (closest - 1) / 36)
+        assert plan.battle.phase == "overtake"
+
+
+def test_back_to_the_line_without_full_speed():
+    """Our real cars left the track when they accelerated and steered back at the same time."""
+    plan = chasing()
+    plan.battle._since = plan.now + 0.9  # the move has just ended
+    assert all(order.curve_speed for order in plan.orders(3, 2.5))
+    assert not any(order.curve_speed for order in plan.orders(3.5, 3))
+
+
+def test_exit_on_the_racing_line_lowers_the_speed_there(arena):
+    """Our real car left the track in the same curve in two battles, always with throttle 95."""
+    arena.telemetry()
+    asyncio.run(arena.garage._start_battle())
+    arena.garage.battle._rest = 999  # no attacks, so both are on the racing line
+    session = arena.cars[0]
+    while not (session.controller._on_line and session.sim_car.piece_number % 14 == 6):
+        arena.run(0.05)
+    before = [(s.speed, s.limit) for s in session.store.last_used().sections]
+    session.sim_car.off_track = True
+    arena.run(5)
+    after = [(s.speed, s.limit) for s in session.store.last_used().sections]
+    assert after != before
+    assert all(new[0] <= old[0] for new, old in zip(after, before))
+
+
+def test_exit_at_the_side_says_nothing_about_the_racing_line(arena):
+    arena.telemetry()
+    asyncio.run(arena.garage._start_battle())
+    session = arena.cars[0]
+    while arena.garage.battle.phase != "overtake":
+        arena.run(0.05)
+    before = [(s.speed, s.limit) for s in session.store.last_used().sections]
+    session.sim_car.off_track = True
+    arena.run(5)
+    assert [(s.speed, s.limit) for s in session.store.last_used().sections] == before
+
+
+def test_steering_stays_at_the_side_when_the_speed_jumps(arena):
+    """On the real car it swung back and forth, because the measured speed is not exact."""
+    arena.telemetry()
+    asyncio.run(arena.garage._start_battle())
+    session = arena.cars[0]
+    controller = session.controller
+    arena.garage.battle._overtake = lambda *cars: None  # this move never ends
+    while not (arena.garage.battle.phase == "overtake" and abs(controller.steer) == 80):
+        arena.run(0.05)
+    controller.driver.racer.too_fast_for_the_side = lambda: True
+    controller.next_command()
+    assert abs(controller.steer) == 80
+
+
+def test_start_at_the_line_needs_two_tiles_only(arena):
+    arena.telemetry()
+    asyncio.run(arena.garage._start_battle())
+    while arena.garage.battle.phase == "start":
+        arena.run(0.05)
+    assert all(session.sim_car.distance < 3 * 0.36 for session in arena.cars)
+
+
+def test_gap_in_the_settings():
+    assert Settings().battle_gap == 16
+    with pytest.raises(ValueError, match="battle_gap"):
+        Settings(battle_gap=5)

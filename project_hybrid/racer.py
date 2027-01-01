@@ -62,6 +62,7 @@ class Racer:
         self._entered = now
         self.history: list[tuple[int, float]] = []  # passed sections, and how far the car drove in them
         self.curves: frozenset[int] = frozenset()  # the sections that are curves, set by the driver
+        self._pace = 1.0
         self._curve_speed: float | None = None  # not faster than this in curves
         self.practise = True  # False in a battle: nothing is learned or tried out
         self._distance = 0.0  # measured, since the car entered the section
@@ -251,6 +252,7 @@ class Racer:
         self._curve_speed = curve_speed
         if practise:  # the cars in a battle have to start with the same pace
             pace *= self.warm_up_pace
+        self._pace = pace
         target = self.track.learn_throttle if self.lost else self._target_speed(pace)
         if not practise or (ceiling is not None and ceiling < target):
             self.held_up = self.was_held_up = True
@@ -279,6 +281,10 @@ class Racer:
         if self._curve_speed is None or self.index not in self.curves:
             return False
         return self._speed > self._curve_speed * SIDE_TOLERANCE
+
+    def battle_speed(self) -> float:
+        """What this section allows at the moment, without practising."""
+        return self._speed_in(self.section) * self._pace
 
     def _pace_in(self, index: int, pace: float) -> float:
         speed = self._speed_in(self.track.sections[index]) * pace

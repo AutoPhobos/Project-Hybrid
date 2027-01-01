@@ -17,8 +17,8 @@ CAR = 15.0  # a car is a bit shorter than this
 # A car that follows gets at least this share of the learning throttle, so it keeps moving.
 SLOWEST_SHARE = 0.7
 # At the side of the track, a car holds much less speed in curves than in the middle: on the real
-# track it went wrong at 55 to 70, where 90 was fine in the middle. The steering test uses this speed.
-SIDE_SPEED = 45
+# track it went wrong at 56 to 70, where 90 was fine in the middle. All 35 passes at 45 to 55 went well.
+SIDE_SPEED = 50
 
 GENTLE = 0.4  # slowing down behind another car: this share of braking in settings.toml
 
@@ -45,6 +45,7 @@ class Orders:
     strength: int | None = None  # steering for a place at the side. None: see LineChoice.steer
     place: float | None = None  # where in the lane, -1 left to 1 right. None: on the racing line
     assist: int = ASSIST_HIGH
+    roll: int | None = None  # throttle until the car knows its place. None: the learning throttle
     stop: str | None = None  # the reason, if it is over
 
 

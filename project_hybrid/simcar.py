@@ -31,7 +31,7 @@ EDGE = 0.06  # m from the middle; further out and the car leaves the track
 # At the side of the track, the car leaves it at a lower speed. Steering 80 (about 3 cm) went wrong
 # on the real car at 55 to 70, while it took the same curves at 90 in the middle. A rough fit.
 SIDE_LOSS = 1.4  # share of the speed, at the edge (for smaller places: times place squared)
-SIDEWAYS_TIME = 0.15  # s; how slowly the car moves across the lane
+SIDEWAYS_TIME = 0.35  # s; how slowly the car moves across the lane
 TIME_STEP = 0.005  # s; the simulation advances in steps of this size
 
 

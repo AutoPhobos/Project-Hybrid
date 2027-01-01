@@ -33,6 +33,7 @@ class Settings:
     battle_laps: int = 10
     battle_ease: int = 8  # percent
     battle_rest: float = 4.0  # pieces of track
+    battle_gap: int = 16  # cm, from the middle of one car to the middle of the other
     port: int = 8000
 
     def __post_init__(self):
@@ -44,6 +45,8 @@ class Settings:
                 raise ValueError(f"{field.name} must be a positive number, not {value!r}")
         if self.battle_ease > 30:
             raise ValueError("battle_ease must be at most 30")
+        if self.battle_gap < 12:
+            raise ValueError("battle_gap must be at least 12, or the cars touch")
         if self.throttle_cap > MAX_THROTTLE:
             raise ValueError(f"throttle_cap must be at most {MAX_THROTTLE}")
         if not self.learn_throttle <= self.learn_throttle_max <= self.throttle_cap:

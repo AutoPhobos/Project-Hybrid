@@ -322,6 +322,7 @@ class Garage:
             self.settings.learn_throttle,
             self._battle_pace,
             self.settings.battle_rest,
+            self.settings.battle_gap,
             event=lambda text: [session.controller.event(text) for session in sessions],
         )
         for session, place in zip(sessions, (-1, 1)):
@@ -340,6 +341,7 @@ class Garage:
             sessions,
             lambda session: self._battle_orders(battle, steering, sessions, session),
             lines={session: self._trained_line(session, track) for session, track in zip(sessions, tracks)},
+            on_grid=True,
             first_steer=lambda session: steering[session.car.id].steer * (-1 if session is sessions[0] else 1),
         )
 
@@ -386,7 +388,12 @@ class Garage:
         return self.line
 
     def _go(
-        self, sessions: list[Session], orders, lines: dict[Session, LineChoice], first_steer=lambda session: 0
+        self,
+        sessions: list[Session],
+        orders,
+        lines: dict[Session, LineChoice],
+        first_steer=lambda session: 0,
+        on_grid: bool = False,
     ) -> None:
         """Start cars that follow orders instead of practising."""
         try:
@@ -399,7 +406,7 @@ class Garage:
                 # Cars that always stay in the middle would look like trains, so they drive a line anyway.
                 controller.shown_line = LineChoice("racing line") if line.name == DEFAULT_LINE else line
                 controller.learns_from_mistakes = False
-                controller.start(alone=False, steer=first_steer(session))
+                controller.start(alone=False, steer=first_steer(session), on_grid=on_grid)
         except Exception as error:
             self._stop_cars(sessions, str(error))
             raise

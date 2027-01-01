@@ -42,6 +42,7 @@ LEARN_ALONE = (
 )
 
 # If the car stands still after the start, the throttle rises by 1 every RISE_SECONDS.
+ROLL_SHARE = 0.9  # so much of the slowest learned speed, while the car does not know its place yet
 RISE_DELAY = 2.0
 RISE_SECONDS = 0.4
 
@@ -61,12 +62,14 @@ class Driver:
         may_learn: bool = True,
         line: LineChoice = LineChoice(),
         shown_line: LineChoice | None = None,
+        on_grid: bool = False,
     ):
         """
         slowest: no section ever gets less throttle than this.
         known_track: where the car probably is. It races as soon as it has found its place.
         may_learn: False if other cars are on the track.
         shown_line: drive this line, but with the speeds of the other one.
+        on_grid: the car starts at start/finish, so two tiles are enough to know where it is.
         """
         self.settings = settings
         self.mode = "finding its place" if known_track else "looking for start/finish"
@@ -83,6 +86,8 @@ class Driver:
         self._shown_line = shown_line or line
         self._known_track = known_track
         self._locator = Locator(known_track.sections) if known_track else None
+        self._on_grid = on_grid
+        self._first_tiles: list[int] = []
         self._confirmed = True  # False: no complete lap has shown yet that the known track is right
         self._started = now
         self._recorder = LapRecorder()
@@ -157,6 +162,13 @@ class Driver:
             return self.racer.throttle(
                 now, orders.ceiling, orders.pace, orders.practise, orders.curve_speed
             )
+        if orders.roll is not None:
+            if orders.roll == 0:
+                return 0
+            # It can be anywhere, so not faster than what works everywhere.
+            sections = self._known_track.sections if self._known_track else []
+            slowest = min((s.clean or s.speed for s in sections), default=0) * ROLL_SHARE
+            return max(round(min(orders.roll, slowest)), self._rising_throttle(now))
         if self._learn_throttle is not None:
             return self._learn_throttle
         return self._rising_throttle(now)
@@ -211,9 +223,12 @@ class Driver:
         # Before the race starts there is nothing to lower here. The controller does that.
         if not self.racer or self.racer.lost:
             return
+        pace = self.racer.warm_up_pace
+        if not self.racer.practise:  # a battle does not use the full speed
+            pace = min(1.0, self.racer.battle_speed() / self.racer.section.speed)
         index, progress = self.racer.index, self.racer.progress_seen()
         early = len(self.racer.history) < len(self.track.sections) / 2
-        for change in self._optimiser.left_track(index, progress, self.racer.warm_up_pace, early):
+        for change in self._optimiser.left_track(index, progress, pace, early):
             self._event(change)
         self._store.save(self.track)
 
@@ -252,6 +267,12 @@ class Driver:
 
     def _locate(self, tile: int, now: float) -> None:
         index = self._locator.on_tile(tile, self._distance)
+        self._first_tiles.append(tile)
+        sections = self._known_track.sections
+        if index is None and self._on_grid and len(sections) > 2 and len(self._first_tiles) == 2:
+            # The car stood on start/finish, which it only reports when it drives onto it.
+            if self._first_tiles == [sections[1].tile, sections[2].tile]:
+                index = 2
         if index is not None:
             self._locator = None
             text = f"Known track, the car is in section {index + 1}"
@@ -287,6 +308,7 @@ class Driver:
 
     def _race_lap(self, lap: Lap) -> None:
         if not self.racer.practise:
+            self.track.exits = 0
             self.racer.start_lap()  # a battle does not stop to learn the track again
             return
         allowed = max(MAX_MISREAD, len(self.track.sections) * MAX_MISREAD_SHARE)
