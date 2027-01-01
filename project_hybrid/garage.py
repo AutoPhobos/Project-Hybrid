@@ -200,6 +200,7 @@ class Garage:
             "max_laps": MAX_BATTLE_LAPS,
             "countdown": self._countdown,
             "phase": battle.phase if battle else None,
+            "attack": battle.attack() if battle else None,
             "result": battle.result if battle else None,
             "winner": battle.winner if battle else None,
             "overtakes": battle.overtakes if battle else 0,
@@ -320,6 +321,7 @@ class Garage:
             self.settings.braking,
             self.settings.learn_throttle,
             self._battle_pace,
+            self.settings.battle_rest,
             event=lambda text: [session.controller.event(text) for session in sessions],
         )
         for session, place in zip(sessions, (-1, 1)):

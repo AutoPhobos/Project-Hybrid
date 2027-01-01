@@ -11,7 +11,7 @@ real car.
 """
 
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from project_hybrid import protocol
 
@@ -57,8 +57,10 @@ RIGHT = Piece(0x04, 0.35, max_speed=0.56, turn=1)
 # them as one long tile, which is what the real car may do too.
 DEMO_TRACK = (START, STRAIGHT, STRAIGHT, LEFT, LEFT, STRAIGHT, STRAIGHT, STRAIGHT, HAIRPIN_LEFT)
 
-# The layout of our own real track. Unlike the one above, its ends really meet.
-REAL_TRACK = (START, RIGHT, LEFT, STRAIGHT, *[RIGHT] * 4, LEFT, STRAIGHT, STRAIGHT, *[RIGHT] * 3)
+# The layout of our own real track. Unlike the one above, its ends really meet. Our car has taken
+# its curves cleanly at up to about 0.95 m/s.
+_R, _L = replace(RIGHT, max_speed=0.95), replace(LEFT, max_speed=0.95)
+REAL_TRACK = (START, _R, _L, STRAIGHT, *[_R] * 4, _L, STRAIGHT, STRAIGHT, *[_R] * 3)
 
 
 class SimCar:
