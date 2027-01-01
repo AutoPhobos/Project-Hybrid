@@ -86,7 +86,7 @@ def test_locator_notices_another_track():
     "track",
     [
         (*DEMO_TRACK[:2], LEFT, *DEMO_TRACK[2:]),  # other tiles
-        (*DEMO_TRACK[:3], STRAIGHT, *DEMO_TRACK[3:]),  # the same tiles, but one section is longer
+        (*DEMO_TRACK[:3], STRAIGHT, STRAIGHT, *DEMO_TRACK[3:]),  # same tiles, one section is longer
     ],
 )
 def test_changed_track_is_noticed_and_learned(tmp_path, track):

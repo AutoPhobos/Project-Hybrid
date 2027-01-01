@@ -98,6 +98,10 @@ class Controller:
         self.stop_reason = reason
         self.event(f"Stopped: {reason}")
         if was_driving:
+            try:
+                self.driver.save()
+            except OSError as error:  # a full disk must not get in the way of stopping
+                self.event(f"The speeds could not be saved: {error}")
             self.on_stop()
 
     def position(self, number: int) -> Position | None:
@@ -110,7 +114,7 @@ class Controller:
         return Position(
             number,
             tiles,
-            share=racer.lap_share(now),
+            share=racer.lap_share(),
             lap_time=racer.expected_lap_time(),
             throttle=self.throttle,
             standing=now - racer.last_seen > MISSING_SECONDS,
@@ -155,7 +159,10 @@ class Controller:
             ceiling = self.traffic_ceiling()
             self.throttle = wanted if ceiling is None else max(0, min(wanted, ceiling))
             self.driver.sent(self.throttle, wanted, now)
-            return protocol.build_command(throttle=self.throttle)
+            flags = protocol.TRACK_MODE | protocol.HEADLIGHTS
+            if self.throttle == 0:
+                flags |= protocol.BRAKE_LIGHT
+            return protocol.build_command(throttle=self.throttle, flags=flags)
         except Exception as error:
             self.stop(f"error in the driver: {error!r}")
             return protocol.stop_command()
@@ -215,7 +222,7 @@ class Controller:
             "best_lap": driver.track.best_lap,
             # Where the car is. Unknown while it is stopped or does not match the map.
             "index": racer.index if self.driving and not racer.lost else None,
-            "progress": round(racer.progress(self._clock()), 3),
+            "progress": round(racer.progress(), 3),
             "sections": [
                 {
                     "tile": describe_tile(section.tile, self.tiles),
