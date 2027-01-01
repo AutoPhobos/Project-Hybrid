@@ -290,6 +290,12 @@ class Racer:
         too_far = self._distance - self._distance_seen > MAX_MISSING
         return too_far and now - self.last_seen > MISSING_SECONDS
 
+    def longer_than_map(self) -> bool:
+        """Call when the tile is still the same. The car has passed a whole piece more than this
+        section has, and reads the same tile on the next one, too: this is another track."""
+        more = self._counted is not None and self._counted > self.section.pieces
+        return more and not self.lost and self._distance > self.section.length * (1 + TOLERANCE)
+
     def overdue(self, now: float) -> bool:
         longest = self.section.length * OVERDUE_FACTOR
         slowest = min(self.section.speed, self.track.learn_throttle)

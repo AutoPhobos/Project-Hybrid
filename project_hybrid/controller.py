@@ -11,11 +11,12 @@ from dataclasses import replace
 
 from project_hybrid import protocol
 from project_hybrid.driver import LEARN_ALONE, Driver
+from project_hybrid.layout import PIECE_LENGTH, LiveMap, Shape, draw, piece_angle
 from project_hybrid.line import LineChoice, LinePlan, limit_change
 from project_hybrid.safety import Watchdog
 from project_hybrid.settings import Settings, Training
 from project_hybrid.tiles import TileType, describe_tile, is_straight
-from project_hybrid.trackmap import TrackStore
+from project_hybrid.trackmap import START_TILE, TrackMap, TrackStore
 from project_hybrid.traffic import Orders, Position
 
 # After leaving the track in a learning lap, the next try is this much slower,
@@ -25,6 +26,9 @@ LEARN_STEP_BACK = 4
 # Without a tile for this long, the other cars treat this one as an obstacle.
 # It gets its own stop a bit later, see no_tile_seconds.
 MISSING_SECONDS = 0.5
+
+# With so many tiles in a lap that don't fit, the dashboard shows the live map instead of the saved one.
+MAX_ODD_TILES = 3
 
 # In a battle, the racing line uses this share of the steering that moves the car to the side.
 LINE_SHARE = 0.6
@@ -67,6 +71,8 @@ class Controller:
         self._watchdog: Watchdog | None = None
         self._telemetry: protocol.Telemetry | None = None
         self._telemetry_time = float("-inf")
+        self._live = LiveMap(tiles)
+        self._last_track = store.last_used()  # shown until the car drives
 
     @property
     def has_telemetry(self) -> bool:
@@ -104,6 +110,7 @@ class Controller:
             shown_line=self.shown_line,
         )
         self._track_changed = False
+        self._live.restart()
         self.stopped_off_track = False
         self._watchdog = Watchdog(self.settings, now)
         self.driving = True
@@ -122,6 +129,8 @@ class Controller:
         self.event(f"Stopped: {reason}")
         if was_driving:
             try:
+                if self.driver.track:
+                    self.driver.track.angles.update(self._live.angles)
                 self.driver.save()
             except OSError as error:  # a full disk must not get in the way of stopping
                 self.event(f"The speeds could not be saved: {error}")
@@ -157,6 +166,8 @@ class Controller:
         self._track_changed = True
         self._learn_reduction = 0
         self.driver = None
+        self._last_track = None
+        self._live.restart()
         self.event("The next start learns the track again")
 
     def reset_speeds(self) -> None:
@@ -213,6 +224,7 @@ class Controller:
             self.recent_tiles.append(describe_tile(telemetry.tile, self.tiles))
         self._telemetry = telemetry
         self._telemetry_time = now
+        self._live.on_data(telemetry, now)
         if not self.driving:
             return
         try:
@@ -248,7 +260,46 @@ class Controller:
             "lap_times": driver.lap_times if driver else [],
             "running_lap": driver.running_lap(self._clock()) if driver and self.driving else None,
             "track": self._track(),
+            "map": self._map(),
             "events": list(self.events),
+        }
+
+    def _map(self) -> dict | None:
+        """The shape of the track, and where the car is on it. None: nothing is known yet."""
+        track = self.driver.track if self.driver else None
+        racer = self.driver.racer if self.driver else None
+        # The saved track does not fit: show what is really there until it is learned.
+        other = self.driving and racer and (racer.lost or len(racer.misread) >= MAX_ODD_TILES)
+        if track and not other:
+            place = (racer.index, racer.progress()) if self.driving and not racer.lost else None
+            return self._learned_map(track, "learned", place)
+        codes = self._live.pieces()
+        if codes:
+            sections = [(code, 1) for code in codes]
+            return self._draw(sections, self._live.angles, "live", self._live.lap is not None, self._live.place())
+        if self._last_track and not self.driver:
+            return self._learned_map(self._last_track, "last", None)
+        return None
+
+    def _learned_map(self, track: TrackMap, kind: str, place: tuple[int, float] | None) -> dict:
+        sections = [(section.tile, section.pieces) for section in track.sections]
+        return self._draw(sections, track.angles | self._live.angles, kind, True, place)
+
+    def _draw(self, sections, angles, kind: str, closed: bool, place: tuple[int, float] | None) -> dict:
+        """sections: tile code and number of pieces."""
+        turns = [piece_angle(tile, self.tiles, angles) for tile, _ in sections]
+        shapes = [Shape(turn * n, PIECE_LENGTH * n) for turn, (_, n) in zip(turns, sections)]
+        paths, gap = draw(shapes, closed)
+        return {
+            "kind": kind,
+            "closed": closed,
+            "gap": gap,  # cm between the ends, before they were pulled together
+            "tiles": [tile for tile, _ in sections],
+            "place": {"index": place[0], "progress": round(place[1], 3)} if place else None,
+            "sections": [
+                {"path": path, "pieces": n, "turn": turn, "start": tile == START_TILE}
+                for path, turn, (tile, n) in zip(paths, turns, sections)
+            ],
         }
 
     def _track(self) -> dict | None:

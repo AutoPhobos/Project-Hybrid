@@ -115,6 +115,9 @@ class Driver:
         if tile == self._tile:
             if self.racer and self.racer.look_again:
                 self._race_on(tile, now)
+            elif self.racer and self.racer.practise and self.racer.longer_than_map():
+                self._recorder.discard()  # a part of this lap was fast, so its times are useless
+                self._learn_again("The track has changed, learning it again")
             return
         if self._tile is not None and self._learn_throttle is None:
             self._learn_throttle = self._rising_throttle(now)  # the car moves, so this is enough

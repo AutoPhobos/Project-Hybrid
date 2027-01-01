@@ -129,15 +129,17 @@ function show(state) {
   $('log-file').textContent = shown?.log_file ? `Saved in logs/${shown.log_file}` : '';
 
   const sections = shown?.track?.sections ?? null;
-  when('road', sections?.map(({ straight, duration, turn, line }) => [straight, duration, turn, line]) ?? null, () => drawRoad(sections));
+  const map = shown?.map ?? null;
+  when('road', [map && { ...map, place: null }, sections?.map(({ line }) => line)], () => drawRoad(map, shown?.track));
+  const legend = describe(map, shown?.driving);
+  if ($('legend').textContent !== legend) $('legend').textContent = legend;
   when('best-laps', Object.entries(shown?.track?.best_laps ?? {}), (laps) => {
     $('best-laps').hidden = laps.length === 0;
     $('best-laps').textContent = `Best lap with each line: ${laps.map(([name, time]) => `${name} ${seconds(time)}`).join('; ')}`;
   });
   when('table', [sections, shown?.track?.index], () => drawTable(sections, shown?.track?.index));
-  // Only cars on the same layout can be shown on this drawing.
-  const tiles = (car) => car.track?.sections.map((section) => section.tile).join();
-  placeCars(sections ? cars.filter((car) => car.track && car.track.index !== null && tiles(car) === tiles(shown)) : []);
+  // Only cars with the same pieces can be shown on this drawing.
+  placeCars(map ? cars.filter((car) => car.map?.place && car.map.tiles.join() === map.tiles.join()) : []);
 }
 
 // ---- Battle ----
@@ -212,68 +214,85 @@ function drawCars(cars, locked, battle) {
 }
 
 // ---- Track drawing ----
-// A loop where every section is as long as the car needed for it. It starts at the top, and goes
-// clockwise, or the other way round if the car turns left more than right. So the inside of most
-// curves is the inside of the drawing.
-const LOOP = 'M 250 50 H 550 A 200 200 0 0 1 550 450 H 250 A 200 200 0 0 1 250 50 Z';
+// The app sends the middle of the road as points in cm, for every section. Here they only get
+// turned and scaled, so that the track fills the drawing.
 const SVG = 'http://www.w3.org/2000/svg';
-const TOP = 300;   // length of the straight at the top
-let loop, leftward = false, starts = [];   // starts[i]: where section i begins, 0 to 1
+const WIDTH = 800, HEIGHT = 460, MARGIN = 45;
+const ROAD = 15;   // cm; how wide the road is drawn. The real width is not measured
+const LARGEST = 3;   // pixels per cm, or the first piece would fill the page
+let paths = [], scale = 1;   // paths[i]: the points of section i in the drawing
 
-function draw(path, className) {
+function draw(d, className, width) {
   const element = document.createElementNS(SVG, 'path');
-  element.setAttribute('d', path);
+  element.setAttribute('d', d);
   element.setAttribute('class', className);
+  if (width) element.style.strokeWidth = width;
   $('road').append(element);
   return element;
 }
-// One part of the loop, as a list of points.
-function part(from, to) {
-  const length = loop.getTotalLength(), steps = Math.max(2, Math.ceil((to - from) * length / 5));
-  const points = Array.from({ length: steps + 1 }, (_, i) => at(from + (to - from) * i / steps));
-  return 'M ' + points.map(({ x, y }) => `${x.toFixed(1)} ${y.toFixed(1)}`).join(' L ');
-}
-// A line across the road.
-function across(position, className, width) {
-  const { x, y, angle } = at(position), dx = Math.cos(angle) * width / 2, dy = Math.sin(angle) * width / 2;
-  draw(`M ${x - dx} ${y - dy} L ${x + dx} ${y + dy}`, className);
-}
-// Point on the loop, and the direction across the road.
-function at(position) {
-  const length = loop.getTotalLength();
-  const point = (d) => loop.getPointAtLength((((leftward ? TOP - d : d) % length) + length) % length);
-  const a = point(position * length), b = point(position * length + 1);
-  return { x: a.x, y: a.y, angle: Math.atan2(b.y - a.y, b.x - a.x) + Math.PI / 2 };
-}
+const through = (points) => `M ${points.map(({ x, y }) => `${x.toFixed(1)} ${y.toFixed(1)}`).join(' L ')}`;
 
-function drawRoad(sections) {
+function fit(sections) {
+  // A tall track is turned by 90 degrees, because the drawing is wide.
+  const all = sections.flatMap(({ path }) => path), size = (axis) => Math.max(...all.map((p) => p[axis])) - Math.min(...all.map((p) => p[axis]));
+  const turned = size(1) > size(0) ? ([x, y]) => [-y, x] : (point) => point;
+  const points = sections.map(({ path }) => path.map(turned)), flat = points.flat();
+  const [left, top] = [0, 1].map((axis) => Math.min(...flat.map((p) => p[axis]))), [right, bottom] = [0, 1].map((axis) => Math.max(...flat.map((p) => p[axis])));
+  scale = Math.min(LARGEST, (WIDTH - 2 * MARGIN) / (right - left || 1), (HEIGHT - 2 * MARGIN) / (bottom - top || 1));
+  paths = points.map((path) => path.map(([x, y]) => ({ x: WIDTH / 2 + (x - (left + right) / 2) * scale, y: HEIGHT / 2 + (y - (top + bottom) / 2) * scale })));
+}
+// A point of section i, and the direction to the right of the driving direction. progress: 0 to 1
+function at(i, progress) {
+  const path = paths[i], exact = progress * (path.length - 1), step = Math.min(Math.floor(exact), path.length - 2), rest = exact - step;
+  const a = path[step], b = path[step + 1];
+  return { x: a.x + (b.x - a.x) * rest, y: a.y + (b.y - a.y) * rest, angle: Math.atan2(b.y - a.y, b.x - a.x) + Math.PI / 2 };
+}
+function aside(i, progress, distance) {
+  const { x, y, angle } = at(i, progress);
+  return { x: x + Math.cos(angle) * distance, y: y + Math.sin(angle) * distance };
+}
+const across = (i, progress, className, width) => draw(through([aside(i, progress, -width / 2), aside(i, progress, width / 2)]), className);
+
+function drawRoad(map, track) {
   $('road').replaceChildren();
-  if (!sections) { loop = draw(LOOP, 'unknown'); return; }
-  loop = draw(LOOP, 'verge');
-  leftward = sections.reduce((sum, { turn, duration }) => sum + turn * duration, 0) < 0;
-  const total = sections.reduce((sum, section) => sum + section.duration, 0);
-  let position = 0;
-  starts = sections.map((section) => { const start = position; position += section.duration / total; return start; });
-  starts.push(1);
-  sections.forEach((section, i) => {
-    if (!section.straight) draw(part(starts[i], starts[i + 1]), 'kerb').style.strokeDasharray = '12 12';
+  if (!map) { paths = []; return; }
+  fit(map.sections);
+  const road = ROAD * scale, edge = road + 12, end = map.closed ? ' Z' : '';
+  const middle = through(paths.flat()) + end;
+  draw(middle, 'verge', edge);
+  map.sections.forEach((section, i) => { if (section.turn) draw(through(paths[i]), 'kerb', edge).style.strokeDasharray = '10 10'; });
+  draw(middle, 'asphalt', road);
+  map.sections.forEach(({ pieces }, i) => {
+    for (let piece = 0; piece < pieces; piece++) across(i, piece / pieces, 'joint', road);
   });
-  draw(LOOP, 'asphalt');
-  draw(LOOP, 'centre');
-  drawLine(sections);
-  starts.slice(1, -1).forEach((start) => across(start, 'joint', 44));
-  across(0, 'line', 58);
+  if (map.kind !== 'live' && track) drawLine(track.sections, road);
+  map.sections.forEach((section, i) => {
+    if (!section.start) return;
+    across(i, 0, 'line', edge);
+    const tip = aside(i, 0.62, 0), back = [aside(i, 0.38, -road * 0.2), aside(i, 0.38, road * 0.2)];   // where the cars go
+    draw(through([back[0], tip, back[1]]), 'arrow');
+  });
 }
 
 // The planned place in the lane, for every section a list of values from -1 (left) to 1 (right).
-const LANE = 13;   // how far from the middle the line is drawn
-function drawLine(sections) {
+const lane = (road) => road * 0.28;   // how far from the middle the line is drawn
+function drawLine(sections, road) {
   if (!sections.some((section) => section.line.some((place) => place !== 0))) return;
-  const points = sections.flatMap(({ line }, i) => line.map((place, step) => {
-    const { x, y, angle } = at(starts[i] + (starts[i + 1] - starts[i]) * step / (line.length - 1));
-    return `${(x + Math.cos(angle) * place * LANE).toFixed(1)} ${(y + Math.sin(angle) * place * LANE).toFixed(1)}`;
-  }));
-  draw(`M ${points.join(' L ')} Z`, 'plan');
+  const points = sections.flatMap(({ line }, i) => line.map((place, step) => aside(i, step / (line.length - 1), place * lane(road))));
+  draw(`${through(points)} Z`, 'plan');
+}
+
+const LEGEND = {
+  live: (pieces, map) => map.closed ? `Track found: ${pieces} pieces. One more lap to be sure` : `Live: ${pieces} ${pieces === 1 ? 'piece' : 'pieces'} found so far`,
+  learned: (pieces, map, driving) => `The track ${driving ? 'being' : 'just'} driven: ${pieces} pieces`,
+  last: (pieces) => `The last track: ${pieces} pieces. If you have rebuilt it, press "I changed the track"`,
+};
+function describe(map, driving) {
+  if (!map) return 'The track shows up here piece by piece as soon as a car drives.';
+  const pieces = map.sections.reduce((sum, section) => sum + section.pieces, 0);
+  // cm; the app pulls the ends together, but then something is not exactly as it thinks
+  const note = map.gap > 15 ? '. The ends did not meet exactly, so a curve may look a bit different' : '';
+  return LEGEND[map.kind](pieces, map, driving) + note;
 }
 
 const markers = {};   // by car id
@@ -283,17 +302,16 @@ function placeCars(cars) {
   }
   for (const car of cars) {
     const marker = markers[car.id] ??= makeMarker(car);
-    const from = starts[car.track.index], to = starts[car.track.index + 1];
-    const { x, y, angle } = at(from + (to - from) * car.track.progress);
-    const aside = car.track.place * LANE;
-    marker.style.transform = `translate(${x + Math.cos(angle) * aside}px, ${y + Math.sin(angle) * aside}px)`;
+    const { index, progress } = car.map.place;
+    const { x, y } = aside(index, progress, (car.track?.place ?? 0) * lane(ROAD * scale));
+    marker.style.transform = `translate(${x}px, ${y}px)`;
     if (!marker.isConnected) $('markers').append(marker);   // only now, or it would fly in from the corner
   }
 }
 function makeMarker(car) {
   const group = document.createElementNS(SVG, 'g'), circle = document.createElementNS(SVG, 'circle'), text = document.createElementNS(SVG, 'text');
   group.setAttribute('class', 'marker');
-  circle.setAttribute('r', 17);
+  circle.setAttribute('r', 15);
   circle.style.fill = colourOf(car);
   text.textContent = car.number;
   group.append(circle, text);
