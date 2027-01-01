@@ -32,6 +32,7 @@ class Settings:
     min_gap_seconds: float = 1.5  # between two cars on the same track
     battle_laps: int = 10
     battle_ease: int = 8  # percent
+    battle_rest: float = 4.0  # pieces of track
     port: int = 8000
 
     def __post_init__(self):

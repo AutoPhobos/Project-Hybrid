@@ -11,7 +11,7 @@ from project_hybrid.garage import Garage
 from project_hybrid.line import LineChoice
 from project_hybrid.protocol import ASSIST_HIGH, ASSIST_MEDIUM, SEND_INTERVAL_S
 from project_hybrid.settings import Settings
-from project_hybrid.simcar import EDGE, START, STEER_TO_THE_EDGE, STRAIGHT, Piece
+from project_hybrid.simcar import EDGE, REAL_TRACK, START, STEER_TO_THE_EDGE, STRAIGHT, Piece
 from project_hybrid.steering_test import SideSteering, load_steering, save_steering
 from project_hybrid.tiles import load_tiles
 from project_hybrid.traffic import SIDE_SPEED, Position
@@ -235,6 +235,10 @@ class Plan:
         self.now = 0.0
         self.learned = {1: 60, 2: 60}
 
+    def always(self, number):
+        """Instead of chance: 0 = around the outside and strikes back, 1 = neither."""
+        self.battle._random.random = lambda: number
+
     def orders(self, first, second):
         self.now += 1
         where = {1: first, 2: second}
@@ -297,8 +301,9 @@ def test_faster_car_holds_back():
     assert same.pace == rear.pace
 
 
-def test_attack_goes_to_the_inside_before_a_long_curve():
+def test_attack_on_the_inside_of_a_long_curve():
     plan = chasing()
+    plan.always(1)
     plan.battle._rest = 0
     plan.orders(2.6, 1.6)  # the four right curves begin at 4
     assert plan.battle.phase == "overtake"
@@ -309,7 +314,55 @@ def test_attack_goes_to_the_inside_before_a_long_curve():
     assert plan.battle.overtakes == 0  # not clear yet
     plan.orders(5.5, 6.5)
     assert (plan.battle.phase, plan.battle.overtakes) == ("chase", 1)
-    assert plan.events[-1] == "Car 2 has overtaken car 1"
+    assert plan.events[-1] == "Car 2 has overtaken car 1 on the inside"
+
+
+def test_attack_around_the_outside():
+    plan = chasing()
+    plan.always(1)
+    plan.battle._rest = 0
+    inside = plan.orders(2.6, 1.6)[0].pace
+    plan = chasing()
+    plan.always(0)
+    plan.battle._rest = 0
+    first, second = plan.orders(2.6, 1.6)
+    assert (first.place, second.place) == (1, -1)
+    assert first.pace < inside  # the attacker has the longer way, so this takes more
+    assert plan.battle.attack() == "Car 2 attacks around the outside"
+
+
+def test_attack_on_the_straight():
+    plan = chasing()
+    plan.orders(8, 7.3)
+    plan.orders(9.3, 8.4)
+    plan.battle._rest = 0
+    plan.battle._turns = [0 if piece < 11 else turn for piece, turn in enumerate(TURNS)]
+    first, second = plan.orders(8.8, 8.1)  # the long curve at 11 is still too far away
+    assert plan.battle.attack() == "Car 2 attacks on the straight"
+    assert (first.place, second.place) == (-1, 1)  # inside of the curve behind the straight
+
+
+def test_overtaken_car_can_strike_back_at_once():
+    for chance, rest in ((0, [1.0]), (1, None)):
+        plan = chasing()
+        plan.always(chance)
+        plan.battle._rest = 0
+        plan.orders(2.6, 1.6)
+        plan.orders(5.5, 6.5)
+        assert plan.battle.overtakes == 1
+        if rest:
+            assert plan.battle._rest == 1.0
+            plan.orders(7.1, 7.6)
+            plan.orders(8.5, 9.1)
+            assert plan.battle.attack().startswith("Car 1 attacks")
+        else:
+            assert 1.0 < plan.battle._rest <= 4.0
+
+
+@pytest.mark.parametrize("turns", [[0, 1, 0, 1, 1, -1], [0, 1], [0, 0, 0], [0, 1, 1, 1, 1, 1, 1]])
+def test_every_track_has_a_place_to_attack(turns):
+    battle = Battle((1, 2), turns, 5, 0.08, 120, 20)
+    assert any(battle._next_move(place / 10)[0] for place in range(len(turns) * 10))
 
 
 def test_attack_that_does_not_work_ends():
@@ -479,3 +532,19 @@ def test_same_steering_on_the_line_as_in_the_training(arena):
     session = arena.cars[0]
     orders = session.controller.orders()
     assert (orders.place, orders.strength, orders.assist) == (None, None, ASSIST_HIGH)
+
+
+def test_the_whole_way_with_the_simulated_cars_of_the_dashboard(tmp_path, monkeypatch):
+    """Training, steering test and battle, with the track that they really get there."""
+    arena = Arena(tmp_path, monkeypatch, track=REAL_TRACK)
+    arena.learn()
+    for session in arena.cars:
+        (session.store.folder / "steering.json").unlink()
+        arena.telemetry()
+        asyncio.run(arena.garage._start_steering_test(session))
+        arena.run(200, [session])
+        assert load_steering(session.store.folder), session.controller.stop_reason
+        session.sim_car.put_back()
+    arena.garage.selected = {session.car.id for session in arena.cars}
+    assert "after 6 laps" in arena.battle().result
+    assert arena.garage.battle.overtakes >= 4

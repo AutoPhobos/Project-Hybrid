@@ -171,10 +171,10 @@ const BATTLE = { start: 'Rolling to start/finish', overtake: 'Side by side', cha
 function statusOf(state, shown) {
   if (state.message) return state.message;
   if (state.battle.phase) {
-    const { phase, result, overtakes } = state.battle;
+    const { phase, attack, result, overtakes } = state.battle;
     const passes = `${overtakes} overtaking ${overtakes === 1 ? 'move' : 'moves'}`;
     if (result) return `${result}. ${passes}`;
-    if (state.driving) return `${BATTLE[phase]}. ${passes}`;
+    if (state.driving) return `${attack ?? BATTLE[phase]}. ${passes}`;
   }
   if (shown?.mode) {
     const which = state.cars.length > 1 ? `Car ${shown.number}: ` : '';
