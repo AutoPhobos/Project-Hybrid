@@ -32,7 +32,10 @@ class Simulation:
 
     def run_until_stopped(self, seconds=300):
         assert self.run(seconds, until=lambda: not self.controller.driving), "the car is still driving"
-        return self.controller.events[-1]
+        return self.stop_reason()
+
+    def stop_reason(self):
+        return [event for event in self.controller.events if event.startswith("Stopped")][-1]
 
     def run_until_learned(self, seconds=300):
         """Learning is over when race mode starts."""

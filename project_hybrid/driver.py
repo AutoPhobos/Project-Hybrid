@@ -6,12 +6,15 @@ steers: the car keeps its lane by itself (assist 0x22).
 
 from collections.abc import Callable
 
+from project_hybrid.optimiser import Optimiser
 from project_hybrid.racer import Racer
+from project_hybrid.safety import Problem
 from project_hybrid.settings import Settings
-from project_hybrid.tiles import TileType, is_straight
+from project_hybrid.tiles import TileType, describe_tile, is_straight
 from project_hybrid.trackmap import Lap, LapRecorder, TrackMap, TrackStore, same_layout
 
 MAX_LEARNING_LAPS = 10
+NEAR_END = 0.75  # from this share of a section on, leaving the track may be due to the next one
 MAX_WRONG_LAPS = 2  # race laps in a row that do not fit the map, before learning again
 
 # If the car stands still after the start, the throttle rises by 1 every RISE_SECONDS.
@@ -45,12 +48,17 @@ class Driver:
         self._learn_throttle: int | None = None  # fixed once the car moves
         self._laps: list[Lap] = []
         self._wrong_laps = 0
+        self._improving = True  # False once every section is at its maximum
 
     def on_tile(self, tile: int | None, now: float) -> None:
         """Call for every notification."""
         # "No tile" is ignored here. The car may report it between two pieces;
         # the watchdog takes care of it when it lasts.
-        if tile is None or tile == self._tile:
+        if tile is None:
+            return
+        if self.racer:
+            self.racer.last_seen = now
+        if tile == self._tile:
             return
         if self._tile is not None and self._learn_throttle is None:
             self._learn_throttle = self._rising_throttle(now)  # the car moves, so this is enough
@@ -77,11 +85,22 @@ class Driver:
             return self._learn_throttle
         return self._rising_throttle(now)
 
-    def problem(self, now: float) -> str | None:
+    def problem(self, now: float) -> Problem | None:
         """Why the car must stop, as far as the map can tell."""
         if self.racer and self.racer.overdue(now):
-            return "a section takes much too long, is the car off the track?"
+            return Problem("a section takes much too long, is the car off the track?", True)
         return None
+
+    def left_track(self) -> None:
+        """The car stopped because it probably left the track. Be slower there next time."""
+        if not self.racer or self.racer.lost:
+            return
+        near_end = self.racer.progress(self.racer.last_seen) > NEAR_END
+        for number in self._optimiser.left_track(self.racer.index, near_end):
+            section = self.track.sections[number]
+            self._event(f"Section {number + 1} ({describe_tile(section.tile, self._tiles)}) "
+                        f"gets throttle {section.limit} at most from now on")
+        self._store.save(self.track)
 
     def _rising_throttle(self, now: float) -> int:
         steps = max(0, int((now - self._started - RISE_DELAY) / RISE_SECONDS))
@@ -114,11 +133,19 @@ class Driver:
         self.mode = "racing"
         self.track = track
         self.racer = Racer(track, self.settings, now)
+        self._optimiser = Optimiser(track, self.settings, self._tiles)
         self._wrong_laps = 0
 
     def _race_lap(self, lap: Lap) -> None:
         if lap.tiles == self.track.as_lap().tiles:
             self._wrong_laps = 0
+            if self.track.best_lap is None or lap.time < self.track.best_lap:
+                self.track.best_lap = round(lap.time, 3)
+            raised = self._optimiser.clean_lap()
+            if self._improving and not raised:
+                self._event("All sections are at their maximum")
+            self._improving = raised
+            self._store.save(self.track)
             return
         self._wrong_laps += 1
         self._event("This lap did not fit the map")

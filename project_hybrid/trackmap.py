@@ -76,6 +76,7 @@ class Section:
     speed: int  # throttle for this section in race mode
     measured_duration: float  # seconds it took the last time ...
     measured_throttle: int  # ... and the throttle it was driven with
+    limit: int | None = None  # the car left the track here: never faster than this again
 
 
 @dataclass
@@ -83,6 +84,7 @@ class TrackMap:
     sections: list[Section]
     learn_throttle: int
     file_name: str
+    best_lap: float | None = None  # seconds
 
     @classmethod
     def from_laps(cls, a: Lap, b: Lap, learn_throttle: int) -> "TrackMap":
@@ -137,4 +139,4 @@ class TrackStore:
     def _load(path: Path) -> TrackMap:
         data = json.loads(path.read_text(encoding="utf-8"))
         sections = [Section(**section) for section in data["sections"]]
-        return TrackMap(sections, data["learn_throttle"], path.name)
+        return TrackMap(sections, data["learn_throttle"], path.name, data["best_lap"])

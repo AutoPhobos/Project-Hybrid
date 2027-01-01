@@ -68,7 +68,9 @@ class Controller:
             now = self._clock()
             problem = self._watchdog.problem(now) or self.driver.problem(now)
             if problem:
-                self.stop(problem)
+                self.stop(problem.text)
+                if problem.left_track:
+                    self.driver.left_track()
                 return protocol.stop_command()
             # The cap is applied here, last, so no driving code can get around it.
             self.throttle = max(0, min(self.driver.throttle(now), self.settings.throttle_cap))
@@ -123,6 +125,6 @@ class Controller:
         if not self.driver or not self.driver.track:
             return None
         return [
-            {"tile": describe_tile(s.tile, self.tiles), "duration": s.duration, "pieces": s.pieces, "speed": s.speed}
+            {"tile": describe_tile(s.tile, self.tiles), "duration": s.duration, "pieces": s.pieces, "speed": s.speed, "limit": s.limit}
             for s in self.driver.track.sections
         ]
