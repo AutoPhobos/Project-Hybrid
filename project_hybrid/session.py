@@ -8,22 +8,31 @@ from project_hybrid.controller import Controller
 from project_hybrid.recorder import Recorder
 from project_hybrid.settings import Settings
 from project_hybrid.tiles import TileType
+from project_hybrid.trackmap import TrackStore
+
+TELEMETRY_WAIT = 3.0  # s; how long the car may take to send its first data after connecting
 
 
 class Session:
     def __init__(self, settings: Settings, tiles: dict[int, TileType], data_folder: Path):
         self.settings = settings
         self.data_folder = data_folder
-        self.controller = Controller(settings, tiles, on_event=self._log_event)
+        store = TrackStore(data_folder / "tracks")
+        self.controller = Controller(settings, tiles, store, on_event=self._log_event)
         self.simulated = False
         self._connection: CarConnection | None = None
         self._recorder: Recorder | None = None
-        self._starting: asyncio.Task | None = None  # connecting; stop cancels it
+        self._starting: asyncio.Task | None = None  # connecting or starting; stop cancels it
         self._closing: asyncio.Task | None = None  # disconnecting; nothing cancels it
         self._close_lock = asyncio.Lock()
 
     def begin_connect(self, simulated: bool) -> None:
         self._begin(self._connect(simulated))
+
+    def begin_start(self, simulated: bool) -> None:
+        """The one button: connect if needed, then drive."""
+        if not self.controller.driving:
+            self._begin(self._start(simulated))
 
     def begin_disconnect(self) -> None:
         if self._closing is None or self._closing.done():
@@ -79,6 +88,8 @@ class Session:
     async def _connect(self, simulated: bool) -> None:
         if self._connection:
             if self._connection.state != "disconnected":
+                if simulated != self.simulated:  # never drive the real car by mistake
+                    raise RuntimeError("disconnect first to change between real and simulated car")
                 return
             self._connection = None
         self.simulated = simulated
@@ -96,6 +107,19 @@ class Session:
         self._connection = connection
         await connection.connect()
         self.controller.event("Connected")
+
+    async def _start(self, simulated: bool) -> None:
+        await self._connect(simulated)
+        if self._connection.state != "connected":
+            raise RuntimeError("the car is not connected yet, please wait and press start again")
+        link = self._connection.link
+        if isinstance(link, SimLink) and link.car.off_track:
+            link.car.put_back()
+            self.controller.event("Simulation: the car is back on the track")
+        deadline = asyncio.get_running_loop().time() + TELEMETRY_WAIT
+        while not self.controller.has_telemetry and asyncio.get_running_loop().time() < deadline:
+            await asyncio.sleep(0.05)
+        self.controller.start()
 
     def _on_data(self, data: bytes) -> None:
         if self._recorder:

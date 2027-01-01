@@ -1,3 +1,4 @@
+import asyncio
 import json
 import os
 import signal
@@ -11,6 +12,7 @@ from fastapi.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
 from websockets.sync.client import connect
 
+from project_hybrid.connection import SimLink
 from project_hybrid.server import create_app
 from project_hybrid.session import Session
 from project_hybrid.settings import Settings
@@ -59,9 +61,39 @@ def test_connect_listen_and_disconnect(client, tmp_path):
     assert '"raw"' in log.read_text("utf-8")
 
 
+def test_start_button_connects_and_drives_and_stop_button_stops(client):
+    with client.websocket_connect("/ws") as socket:
+        socket.send_json({"action": "start", "simulated": True})
+        state = wait_for(socket.receive_json, lambda s: s["throttle"] > 0)
+        assert state["driving"]
+        # The other car needs a disconnect first. Trying it must not go unnoticed.
+        socket.send_json({"action": "stop"})
+        wait_for(socket.receive_json, lambda s: not s["driving"] and s["throttle"] == 0)
+        socket.send_json({"action": "start", "simulated": False})
+        state = wait_for(socket.receive_json, lambda s: "disconnect first" in s["events"][-1])
+        assert not state["driving"]
+
+
+def test_stop_while_connecting_cancels_the_start(client, session, monkeypatch):
+    async def slow_open(self, on_data, on_closed):
+        await asyncio.sleep(0.5)
+
+    monkeypatch.setattr(SimLink, "open", slow_open)
+    with client.websocket_connect("/ws") as socket:
+        socket.send_json({"action": "start", "simulated": True})
+        wait_for(socket.receive_json, lambda s: s["connection"] == "connecting")
+        socket.send_json({"action": "stop"})
+        state = wait_for(socket.receive_json, lambda s: not s["busy"])
+        assert state["connection"] == "disconnected"
+        time.sleep(0.6)
+        assert not session.controller.driving
+
+
 def test_closing_the_dashboard_stops_the_car(client, session):
     with client.websocket_connect("/ws") as socket:
-        socket.receive_json()
+        socket.send_json({"action": "start", "simulated": True})
+        wait_for(socket.receive_json, lambda s: s["driving"])
+    assert not session.controller.driving
     assert session.snapshot()["events"][-1] == "Stopped: dashboard closed"
 
 
