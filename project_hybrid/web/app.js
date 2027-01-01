@@ -34,9 +34,9 @@ $('cap').oninput = () => { $('cap-value').textContent = $('cap').value; };
 $('cap').onchange = () => send('throttle_cap', { value: Number($('cap').value) });
 $('training').onchange = () => send('training', { mode: $('training').value });
 
-const sendBattle = () => send('battle', { on: document.querySelector('[name=mode]:checked').value === 'battle', laps: Number($('battle-laps').value) });
-$('battle-laps').onchange = sendBattle;
-for (const radio of document.querySelectorAll('[name=mode]')) radio.onchange = sendBattle;
+const sendMode = () => send('mode', { mode: document.querySelector('[name=mode]:checked').value, laps: Number($('battle-laps').value) });
+$('battle-laps').onchange = sendMode;
+for (const radio of document.querySelectorAll('[name=mode]')) radio.onchange = sendMode;
 
 const sendLine = () => send('line', { name: $('line').value, steer: Number($('line-steer').value) });
 $('line-steer').oninput = () => { $('line-steer-value').textContent = $('line-steer').value; };
@@ -107,8 +107,9 @@ function show(state) {
   $('clock').textContent = typeof shown?.running_lap === 'number' ? seconds(shown.running_lap) : '';
 
   $('no-cars').hidden = cars.length > 0;
-  when('cars', [driving || busy, shownId, state.battle.chosen, cars.map((car) => car.side), cars.map(({ id, selected, ...car }) => [id, selected, carState(car)])],
-    () => drawCars(cars, driving || busy, state.battle.chosen));
+  const battle = state.mode === 'battle';
+  when('cars', [driving || busy, shownId, battle, cars.map((car) => car.side), cars.map(({ id, selected, ...car }) => [id, selected, carState(car)])],
+    () => drawCars(cars, driving || busy, battle));
   for (const label of document.querySelectorAll('.whose')) label.textContent = cars.length > 1 ? ` of car ${shown.number}` : '';
 
   when('laps', shown?.lap_times ?? [], (laps) => {
@@ -143,10 +144,12 @@ function show(state) {
 }
 
 // ---- Battle ----
-function showBattle({ battle, cars, driving, busy }) {
+function showBattle({ mode, battle, cars, driving, busy }) {
   $('mode').disabled = $('battle-laps').disabled = driving || busy;
-  document.querySelector(`[name=mode][value=${battle.chosen ? 'battle' : 'training'}]`).checked = true;
-  $('laps-label').hidden = $('grid-hint').hidden = !battle.chosen;
+  document.querySelector(`[name=mode][value=${mode}]`).checked = true;
+  $('laps-label').hidden = $('grid-hint').hidden = mode !== 'battle';
+  $('hotlap-hint').hidden = mode !== 'hotlap';
+  $('line-choice').hidden = mode === 'hotlap';   // it finds its own lines
   when('battle-laps', [battle.laps, battle.max_laps], ([value, max]) => Object.assign($('battle-laps'), { value, max }));
   const grid = cars.filter((car) => car.selected).sort((a, b) => a.number - b.number);
   const text = grid.length === 2 ? `car ${grid[0].number} on the left, car ${grid[1].number} on the right` : 'the lower number on the left';
@@ -178,6 +181,11 @@ function statusOf(state, shown) {
   }
   if (shown?.mode) {
     const which = state.cars.length > 1 ? `Car ${shown.number}: ` : '';
+    if (shown.hotlap) {
+      const { trying, tried, faster } = shown.hotlap;
+      const now = trying.length ? `trying ${trying.join(' and ')}` : 'driving some laps to compare with';
+      return `${which}Hotlap, ${now}. ${tried} ${tried === 1 ? 'line' : 'lines'} tried, ${faster} better`;
+    }
     return which + MODES[shown.mode] + (shown.mode === 'racing' ? `, throttle ${shown.throttle} of ${shown.throttle_cap}` : '');
   }
   const reason = shown?.stop_reason;

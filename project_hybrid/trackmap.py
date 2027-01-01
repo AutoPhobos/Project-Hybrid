@@ -167,6 +167,7 @@ class Section:
 
 # What belongs to one racing line, see line.py
 LINE_FIELDS = ("speed", "limit", "clean", "too_fast", "passes", "brake_margin", "brake_minimum")
+HOTLAP = "hotlap"  # the name of the line that is different in every curve, see hotlap.py
 NEW_LINE_SHARE = 0.8  # a line that was never driven starts with this share of the speeds
 
 
@@ -181,6 +182,8 @@ class TrackMap:
     other_lines: dict[str, dict] = field(default_factory=dict)  # the same for the other lines
     angles: dict[int, int] = field(default_factory=dict)  # measured degrees by tile code, see layout.py
     exits: int = 0  # so often in a row the car left this track without a complete lap in between
+    recipes: list[dict] = field(default_factory=list)  # the line in every section for hotlaps, see hotlap.py
+    hotlap_from: float | None = None  # the best lap of the training when these lines were begun
 
     @classmethod
     def from_laps(cls, a: Lap, b: Lap, learn_throttle: int) -> "TrackMap":
@@ -219,6 +222,18 @@ class TrackMap:
                 section.speed = max(self.learn_throttle, min(slower, section.speed))
                 section.limit = section.clean = section.too_fast = None
                 section.passes = 0
+
+    def copy_line(self, line: str) -> None:
+        """Begin another line with the speeds and limits of this one, and keep both."""
+        for section in self.sections:
+            section.speed = min(section.clean or section.speed, section.speed)  # nothing untested
+        now = self.line
+        self.other_lines.pop(line, None)
+        self.other_lines[now] = {
+            "best_lap": self.best_lap,
+            "sections": [{name: getattr(s, name) for name in LINE_FIELDS} for s in self.sections],
+        }
+        self.line, self.best_lap = line, None
 
     def best_laps(self) -> dict[str, float]:
         """Seconds per racing line."""
@@ -296,7 +311,11 @@ class TrackStore:
                     data.get("other_lines", {}),
                     {int(code): angle for code, angle in data.get("angles", {}).items()},
                     data.get("exits", 0),
+                    data.get("recipes", []),
+                    data.get("hotlap_from"),
                 )
+                if track.recipes and len(track.recipes) != len(sections):
+                    raise ValueError("the hotlap lines do not fit the track")
             except (ValueError, TypeError, KeyError):
                 continue  # damaged, or from another version: the track gets learned again
             yield changed, track
@@ -311,6 +330,9 @@ class TrackStore:
         track.best_lap = None
         track.exits = 0
         track.other_lines = {}
+        track.recipes, track.hotlap_from = [], None
+        if track.line == HOTLAP:
+            track.line = "centre"
         return track
 
 

@@ -88,7 +88,7 @@ main { display: grid; grid-template-columns: minmax(0, 1fr) 20rem; gap: 1rem 2.5
 #cars small { grid-column: 3; font-size: .9rem; color: var(--muted); }
 #cars .test { grid-column: 3; justify-self: start; text-decoration: underline; text-underline-offset: .2em; }
 #cars .shown .test { font-weight: 400; }
-#grid-hint { margin: .4rem 0; }
+#grid-hint, #hotlap-hint { margin: .4rem 0; }
 
 aside { display: flex; flex-direction: column; gap: 1.5rem; }
 aside p, #sections p { color: var(--muted); }

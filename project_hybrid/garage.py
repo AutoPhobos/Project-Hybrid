@@ -31,6 +31,8 @@ BATTLE_PACE = 0.95  # share of the learned speeds
 MORE_CAREFUL = 0.05  # so much less after every battle in which a car left the track ...
 LOWEST_PACE = 0.7  # ... but never less than this
 
+MODES = ("training", "hotlap", "battle")  # what Start begins
+
 
 class Garage:
     def __init__(self, settings: Settings, tiles: dict[int, TileType], data_folder: Path):
@@ -38,7 +40,7 @@ class Garage:
         self.settings = replace(settings, throttle_cap=self._saved_throttle_cap(settings))
         self.line = self._saved_line()
         self.battle_laps = self._saved_battle_laps(settings)
-        self.battle_chosen = False  # True: Start begins a battle
+        self.mode = "training"
         self.battle: Battle | None = None  # stays after the end, so the dashboard can show the result
         self._countdown = 0
         self._battle_pace = BATTLE_PACE
@@ -108,11 +110,11 @@ class Garage:
                 session.controller.line = self.line
             self._save_choices()
 
-    def set_battle(self, chosen, laps) -> None:
-        if self.driving or self.busy or type(chosen) is not bool or not self._valid_laps(laps):
+    def set_mode(self, mode, battle_laps) -> None:
+        if self.driving or self.busy or mode not in MODES or not self._valid_laps(battle_laps):
             return
-        self.battle_chosen, self.battle_laps = chosen, laps
-        if not chosen:
+        self.mode, self.battle_laps = mode, battle_laps
+        if mode != "battle":
             self.battle = None
         self._save_choices()
 
@@ -135,7 +137,8 @@ class Garage:
     def begin_start(self) -> None:
         """The one button: find and connect the cars if needed, then drive."""
         if not self.driving:
-            self._begin(self._start_battle() if self.battle_chosen else self._start())
+            starts = {"training": self._start, "hotlap": self._start_hotlap, "battle": self._start_battle}
+            self._begin(starts[self.mode]())
 
     def begin_steering_test(self, car_id: str) -> None:
         """This car alone drives some slow laps, to find out how it gets to the side."""
@@ -183,6 +186,7 @@ class Garage:
             "lines": list(LINES),
             "line_steer": self.line.steer,
             "line_steer_range": [MIN_LINE_STEER, MAX_LINE_STEER],
+            "mode": self.mode,
             "battle": self._battle_snapshot(),
             "training": self.training,
             "trainings": list(self.trainings),
@@ -195,7 +199,6 @@ class Garage:
     def _battle_snapshot(self) -> dict:
         battle = self.battle
         return {
-            "chosen": self.battle_chosen,
             "laps": self.battle_laps,
             "max_laps": MAX_BATTLE_LAPS,
             "countdown": self._countdown,
@@ -406,6 +409,7 @@ class Garage:
                 # Cars that always stay in the middle would look like trains, so they drive a line anyway.
                 controller.shown_line = LineChoice("racing line") if line.name == DEFAULT_LINE else line
                 controller.learns_from_mistakes = False
+                controller.hotlap = False
                 controller.start(alone=False, steer=first_steer(session), on_grid=on_grid)
         except Exception as error:
             self._stop_cars(sessions, str(error))
@@ -423,7 +427,17 @@ class Garage:
     def _turns(self, sections) -> list[int]:
         return [self._tiles[s.tile].turn if s.tile in self._tiles else 0 for s in sections]
 
-    async def _start(self) -> None:
+    async def _start_hotlap(self) -> None:
+        """One car alone tries to get faster every lap, with a different line in every curve."""
+        if len(self.selected) > 1:
+            raise RuntimeError("Hotlap is for one car. Tick only that one, and take the others off the track")
+        session = (await self._connect())[0]
+        track = session.store.last_used()
+        if not track or not track.best_laps():
+            raise RuntimeError("Choose Training first and let this car drive some laps on this track")
+        await self._start(hotlap=True)
+
+    async def _start(self, hotlap: bool = False) -> None:
         # All or none: a car that can't start may stand in the way of the others.
         sessions = await self._connect()
         if any(session.sim_car and session.sim_car.off_track for session in sessions):
@@ -435,6 +449,7 @@ class Garage:
             for session in sessions:
                 self._drive_normally(session)
                 session.controller.training = self.trainings[self.training]
+                session.controller.hotlap = hotlap
                 session.controller.start(alone=len(sessions) == 1)
         except Exception as error:
             self._stop_cars(sessions, str(error))
@@ -454,6 +469,7 @@ class Garage:
         session.controller.line = self.line
         session.controller.shown_line = None
         session.controller.learns_from_mistakes = True
+        session.controller.hotlap = False
 
     def _connected(self) -> list[Session]:
         return [s for s in self.sessions.values() if s.connection_state != "disconnected"]
