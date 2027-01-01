@@ -118,10 +118,12 @@ class Telemetry:
     battery_raw: int  # unknown scale
     tile: int | None  # track tile code, None = no tile
     raw: bytes
-    # Found in the log of our own car. All three are None if the notification is too short.
+    # Found in the logs of our own cars. All of them are None if the notification is too short.
     speed: int | None = None  # of the wheels, in the same unit as the throttle: about 0.01 m/s
     braking: int | None = None  # in 0.01 g, negative when it accelerates
     sideways: int | None = None  # in 0.01 g, negative in right curves, positive in left curves
+    # Goes up by one with every piece of track, also between two identical ones. 0 comes after 255.
+    pieces: int | None = None
 
 
 def parse_notification(data: bytes) -> Telemetry:
@@ -141,6 +143,7 @@ def parse_notification(data: bytes) -> Telemetry:
         speed=data[16] if complete else None,
         braking=_signed(data[1]) if complete else None,
         sideways=_signed(data[3]) if complete else None,
+        pieces=data[11] if complete else None,
     )
 
 

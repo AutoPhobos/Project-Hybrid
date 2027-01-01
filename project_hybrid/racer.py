@@ -3,7 +3,8 @@
 The car reports the speed of its wheels, but not where it is inside a section, and now and
 then it misreads a tile. So the racer adds the speed up to a distance. The unit of speed is
 the same as for the throttle, so the unit of distance is "throttle x seconds". How long a
-section is in this unit gets measured again on every pass.
+section is in this unit gets measured again on every pass. The car also counts the pieces of
+track, which corrects the distance inside long sections.
 
 The throttle works like a speed that the car tries to reach at once. A big jump makes the
 wheels spin, and the car slides off. So the throttle only changes gradually, and the car
@@ -34,6 +35,7 @@ MAX_MISSING = 45  # the car may drive this far without a tile. One piece of trac
 MISSING_SECONDS = 0.4
 # When the car has to slow down more than planned, for example because a curve comes early:
 HARD_BRAKING = 1.7  # times braking in settings.toml
+ALMOST_THROUGH = 0.85  # only before this share of a section, the piece count is fully trusted
 NEXT_FROM = 0.6  # from this share of a section on, a strange tile is taken for the next section
 
 
@@ -51,11 +53,19 @@ class Racer:
         self.was_held_up = False  # ... or in an earlier one
         self._settings = settings
         self._entered = now
-        self._distance = 0.0  # estimated, since the car entered the section
+        self.history: list[tuple[int, float]] = []  # passed sections, and how far the car drove in them
+        self._practise = True
+        self._distance = 0.0  # measured, since the car entered the section
+        self._shift = 0.0  # correction of the distance, from counting the pieces
+        self._counter: int | None = None  # the last piece count of the car
+        self._counted: int | None = 0  # new pieces since the car entered the section
+        self._other_count: dict[int, int] = {}  # by section: a count that differs from the map
         self._distance_seen = 0.0  # the same, at the last reported tile
         self._sure = True  # False: this section was entered with a strange tile
         self._before: tuple[int, float, float] | None = None  # to go back if that was wrong
         self._strange = 0
+        self._odd = False  # the last tile was ignored as misread
+        self.look_again = False  # it is still there one piece later, so call on_tile() with it again
         self._locator: Locator | None = None
         self._last_command = self._last_speed_time = now
         self._speed = float(track.learn_throttle)  # measured
@@ -70,11 +80,18 @@ class Racer:
 
     # ---- Position ----
 
-    def moved(self, speed: float, now: float) -> None:
-        """Call for every notification, before on_tile(), with the speed that the car reports."""
+    def moved(self, speed: float, now: float, pieces: int | None = None) -> None:
+        """Call for every notification, before on_tile(), with what the car reports."""
         self._distance += (self._speed + speed) / 2 * (now - self._last_speed_time)
         self._speed = speed
         self._last_speed_time = now
+        if pieces is not None and self._counter is not None and pieces != self._counter:
+            self.look_again = self._odd
+            if self._counted is not None:
+                self._counted += (pieces - self._counter) % 256
+                if 0 < self._counted < self.section.pieces:
+                    self._shift = self.section.length * self._counted / self.section.pieces - self._distance
+        self._counter = pieces
 
     def seen(self, now: float) -> None:
         """Call when the car reports any tile, also the same one as before."""
@@ -83,6 +100,7 @@ class Racer:
 
     def on_tile(self, tile: int, now: float) -> int | None:
         """Call when the tile changes. Returns a section that the car has passed cleanly."""
+        self._odd = self.look_again = False
         if self.lost:
             self._find_again(tile, now)
             return None
@@ -96,12 +114,15 @@ class Racer:
         if self._before and target == self._before[0]:
             self.index, self._entered, before = self._before
             self._distance += before
+            self._shift, self._counted = 0.0, None
             self._sure, self._before = True, None
             return None
 
         count = len(self.track.sections)
         passed = None
         if (self.index + 1) % count == target:
+            if self._sure:
+                self.history.append((self.index, self._distance))
             if self._sure and not self.held_up:
                 passed = self.index
                 self._measure(now)
@@ -128,17 +149,27 @@ class Racer:
             matches.append((0.0, self._before[0]))
         if self.section.tile == tile:
             matches.append((max(0.0, self._distance - self.section.length), self.index))
-        if sections[following].tile == tile:
+        inside = self._surely_inside()
+        if sections[following].tile == tile and not inside:
             # By far the most likely one, so its error counts only half.
             matches.append((abs(self._distance - self.section.length) / 2, following))
         predicted = self.section.length + sections[following].length
+        pieces = self.section.pieces + sections[following].pieces
+        counted = self._counted if self._counter is not None else None
         for ahead in range(2, min(LOOK_AHEAD, count - 1) + 1):
             index = (self.index + ahead) % count
             error = abs(self._distance - predicted)
             if sections[index].tile == tile and error < predicted * TOLERANCE:
-                matches.append((error, index))
+                if counted is None or counted >= pieces:
+                    matches.append((error, index))
             predicted += sections[index].length
+            pieces += sections[index].pieces
         return min(matches)[1] if matches else None
+
+    def _surely_inside(self) -> bool:
+        """The car has not passed all pieces of this section yet, so any other tile is misread."""
+        fewer = self._counted is not None and self._counter is not None and self._counted < self.section.pieces
+        return fewer and self._distance < self.section.length * ALMOST_THROUGH
 
     def _strange_tile(self, tile: int, now: float) -> None:
         self.misread.append((self.index, tile))
@@ -148,11 +179,13 @@ class Racer:
             self.lap_fits = False
             self._locator = Locator(self.track.sections, entered=True)
             self._locator.on_tile(tile)
-            self._distance = self._distance_seen = 0.0
-        elif self._distance > self.section.length * NEXT_FROM:
+            self._distance = self._distance_seen = self._shift = 0.0
+        elif self._distance > self.section.length * NEXT_FROM and not self._surely_inside():
             # Most likely the next section, with a wrong code.
             self._before = (self.index, self._entered, self._distance)
             self._enter((self.index + 1) % len(self.track.sections), now, sure=False)
+        else:
+            self._odd = True
 
     def _find_again(self, tile: int, now: float) -> None:
         index = self._locator.on_tile(tile, self._distance)
@@ -170,7 +203,8 @@ class Racer:
     def _enter(self, index: int, now: float, sure: bool = True) -> None:
         self.index = index
         self._entered = now
-        self._distance = self._distance_seen = 0.0
+        self._distance = self._distance_seen = self._shift = 0.0
+        self._counted = 0
         self._sure = sure
         if sure:
             self._before = None
@@ -186,29 +220,48 @@ class Racer:
         measured = max(min(self._distance, old * MAX_GROWTH), shortest)
         self.section.length = round(old + (measured - old) * NEW_LENGTH_SHARE, 2)
         self.section.seconds = round(now - self._entered, 3)
+        if self._counted and self._counted != self.section.pieces:
+            if self._other_count.get(self.index) == self._counted:  # the same one twice: believe it
+                self.section.pieces = self._counted
+            self._other_count[self.index] = self._counted
 
     # ---- Throttle ----
 
-    def throttle(self, now: float) -> int:
-        """Changes gradually, so the wheels don't spin."""
-        target = self.track.learn_throttle if self.lost else self._target_speed()
+    def throttle(
+        self, now: float, ceiling: float | None = None, pace: float = 1.0, practise: bool = True
+    ) -> int:
+        """Changes gradually, so the wheels don't spin. For the other values see traffic.Orders."""
+        self._practise = practise
+        target = self.track.learn_throttle if self.lost else self._target_speed(pace)
+        if not practise or (ceiling is not None and ceiling < target):
+            self.held_up = self.was_held_up = True
+        if ceiling is not None:
+            if ceiling <= 0:  # something is in the way
+                self._wanted = 0.0
+                return 0
+            target = min(target, ceiling)
         passed = now - self._last_command
         highest = self._ramp + self._settings.acceleration * passed
         lowest = self._ramp - self._settings.braking * HARD_BRAKING * passed
         self._wanted = max(lowest, min(highest, target))
         return round(self._wanted)
 
-    def _target_speed(self) -> float:
+    def _speed_in(self, section: Section) -> float:
+        # While practising, the speed is one step higher than what has worked.
+        return section.speed if self._practise else min(section.clean or section.speed, section.speed)
+
+    def _target_speed(self, pace: float) -> float:
         """As fast as this section allows, but slow enough for all that come after it."""
         sections = self.track.sections
-        speed = self.section.speed
-        distance = self.section.length - self._distance - REACTION_SECONDS * self._speed
+        speed = self._speed_in(self.section) * pace
+        distance = self.section.length - self._distance - self._shift - REACTION_SECONDS * self._speed
         before = self.section
         for step in range(1, len(sections)):
             following = sections[(self.index + step) % len(sections)]
             braking = self._settings.braking / before.brake_margin
-            # How fast the car can be here, to be as slow as following.speed after this distance.
-            speed = min(speed, math.sqrt(following.speed**2 + 2 * braking * max(0.0, distance)))
+            # How fast the car can be here, to be slow enough there after this distance.
+            entry = self._speed_in(following) * pace
+            speed = min(speed, math.sqrt(entry**2 + 2 * braking * max(0.0, distance)))
             distance += following.length
             before = following
         return speed
@@ -226,11 +279,11 @@ class Racer:
 
     def progress(self) -> float:
         """Estimated position in the section, 0 to 1."""
-        return min(1.0, self._distance / self.section.length)
+        return max(0.0, min(1.0, (self._distance + self._shift) / self.section.length))
 
     def progress_seen(self) -> float:
         """The same, at the moment when the car last reported a tile."""
-        return min(1.0, self._distance_seen / self.section.length)
+        return max(0.0, min(1.0, (self._distance_seen + self._shift) / self.section.length))
 
     def missing(self, now: float) -> bool:
         """The car has been driving without reading any track."""
@@ -244,11 +297,7 @@ class Racer:
         too_long = self._distance > longest or elapsed > longest / slowest
         return not self.lost and not self.held_up and too_long and elapsed > OVERDUE_MINIMUM
 
-    def lap_share(self) -> float:
-        """Estimated place on the track, 0 to 1."""
-        durations = [section.duration for section in self.track.sections]
-        done = sum(durations[: self.index]) + durations[self.index] * self.progress()
-        return done / sum(durations) % 1
-
-    def expected_lap_time(self) -> float:
-        return sum(section.seconds for section in self.track.sections)
+    def place(self) -> float:
+        """Estimated place on the track, in pieces since start/finish."""
+        done = sum(section.pieces for section in self.track.sections[: self.index])
+        return done + self.section.pieces * self.progress()
