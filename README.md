@@ -50,9 +50,9 @@ git pull
 
 What happens after Start:
 
-1. The car drives slowly until it finds start/finish.
-2. It learns the track until two laps match.
-3. It races and gets a little faster every clean lap.
+1. On a new track, the car drives slowly until it finds start/finish, and learns until two laps match.
+2. On a track it knows, it finds its place after a few tiles and races at once. No slow lap needed.
+3. It gets faster every clean lap.
 4. When it leaves the track, the app stops it and remembers to be slower there. Put the car back and press Start.
 
 Press Stop before you lift the car off. Otherwise the app thinks it left the track. "Reset speeds and limits" below the track undoes that.
@@ -60,6 +60,23 @@ Press Stop before you lift the car off. Otherwise the app thinks it left the tra
 The car also stops when you close the dashboard, reload the page or press Ctrl+C. Closing the black window should stop it too, but that is not tested yet.
 
 It stops by itself when the car sends no data for 1 second, reads no track tile for 3 seconds, or stays in one section much too long.
+
+## Train faster
+
+Choose the training mode at the top of the dashboard:
+
+| Mode | Learning laps | Steps per clean lap |
+|---|---|---|
+| careful | throttle 20 | +2 on straights, +1 in curves |
+| normal | throttle 24 | twice as big |
+| fast | throttle 28 | four times as big |
+
+Once the car has left the track somewhere, the steps there get smaller near the limit. The values are in `config/training.toml`.
+
+More tips:
+
+- Put the car just before start/finish when it has to learn a new track. That saves almost a lap.
+- If you have rebuilt the track, press "I changed the track". The app usually notices by itself, but only after driving up to a lap with the old speeds.
 
 ## Settings
 
@@ -125,6 +142,7 @@ project_hybrid/session.py    ties connection, controller and log file together
 project_hybrid/server.py     dashboard server, project_hybrid/web/ is the page
 project_hybrid/recorder.py   writes logs/, log_report.py summarises a log
 config/settings.toml         throttle cap, safety timeouts
+config/training.toml         training modes
 config/tiles.toml            track tile codes, edit them as you confirm them
 tests/                       pytest tests
 tools/                       script that makes the reference frames from protocol.js
