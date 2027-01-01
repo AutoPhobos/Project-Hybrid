@@ -19,6 +19,9 @@ START_TILE = 0x01
 MAX_DIFFERENCE = 0.25  # as a share of the section
 MAX_DIFFERENCE_SECONDS = 0.25  # short sections are measured less exactly
 
+# A car that uses the map of another one starts with this much less throttle.
+OTHER_CAR_MARGIN = 5
+
 
 @dataclass(frozen=True)
 class Lap:
@@ -148,10 +151,17 @@ class TrackMap:
 
 
 class TrackStore:
-    """All learned tracks, one JSON file each."""
+    """The learned tracks of one car, one JSON file each.
 
-    def __init__(self, folder: Path):
-        self.folder = folder
+    Every car has its own folder, because every car has its own limits. Layouts that
+    another car has learned can be used too, with more careful speeds.
+    """
+
+    def __init__(self, folder: Path, car_id: str, slowest: int):
+        """slowest: no section gets less throttle than this."""
+        self._all_cars = folder
+        self.folder = folder / car_id
+        self._slowest = slowest
 
     def save(self, track: TrackMap) -> None:
         self.folder.mkdir(parents=True, exist_ok=True)
@@ -162,24 +172,45 @@ class TrackStore:
         temporary.replace(path)
 
     def find(self, lap: Lap) -> TrackMap | None:
-        """The newest saved track with the layout of this lap."""
-        return next((track for track in self._tracks() if same_layout(lap, track.as_lap())), None)
+        """The saved track with the layout of this lap."""
+        for own, tracks in ((True, self._own_tracks()), (False, self._other_tracks())):
+            for _, track in tracks:
+                if same_layout(lap, track.as_lap()):
+                    return track if own else self._careful_copy(track)
+        return None
 
     def last_used(self) -> TrackMap | None:
-        """The track the car drove on most recently."""
-        return next(self._tracks(), None)
+        """The track that this car, or another one, drove on most recently."""
+        own = next(self._own_tracks(), None)
+        other = next(self._other_tracks(), None)
+        if other and (own is None or other[0] > own[0]):
+            return self.find(other[1].as_lap())
+        return own[1] if own else None
 
-    def _tracks(self) -> Iterator[TrackMap]:
-        """All readable tracks, the one saved last comes first."""
-        paths = self.folder.glob("track_*.json")
-        for path in sorted(paths, key=lambda path: path.stat().st_mtime_ns, reverse=True):
+    def _own_tracks(self) -> Iterator[tuple[int, TrackMap]]:
+        # Before there was support for several cars, the files were one folder higher.
+        return self._read([*self.folder.glob("track_*.json"), *self._all_cars.glob("track_*.json")])
+
+    def _other_tracks(self) -> Iterator[tuple[int, TrackMap]]:
+        paths = self._all_cars.glob("*/track_*.json")
+        return self._read([path for path in paths if path.parent != self.folder])
+
+    def _read(self, paths: list[Path]) -> Iterator[tuple[int, TrackMap]]:
+        """Time of the last change, and track. The newest comes first."""
+        dated = sorted(((path.stat().st_mtime_ns, path) for path in paths), reverse=True)
+        for changed, path in dated:
             try:
-                yield self._load(path)
+                data = json.loads(path.read_text(encoding="utf-8"))
+                sections = [Section(**section) for section in data["sections"]]
+                track = TrackMap(sections, data["learn_throttle"], path.name, data["best_lap"])
             except (ValueError, TypeError, KeyError):
                 continue  # damaged, or from another version: the track gets learned again
+            yield changed, track
 
-    @staticmethod
-    def _load(path: Path) -> TrackMap:
-        data = json.loads(path.read_text(encoding="utf-8"))
-        sections = [Section(**section) for section in data["sections"]]
-        return TrackMap(sections, data["learn_throttle"], path.name, data["best_lap"])
+    def _careful_copy(self, track: TrackMap) -> TrackMap:
+        for section in track.sections:
+            speed = (section.clean or section.speed) - OTHER_CAR_MARGIN
+            section.speed = max(speed, self._slowest)
+            section.limit = section.clean = None
+        track.best_lap = None
+        return track
