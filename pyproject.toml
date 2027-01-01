@@ -9,14 +9,20 @@ description = "Autonomous driving for Carrera HYBRID cars over Bluetooth LE"
 readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
-    "bleak>=3.1,<4",  # Bluetooth LE; first used in phase 2
+    "bleak>=3.1,<4",  # Bluetooth LE
+    "fastapi>=0.115",  # dashboard server
+    "uvicorn>=0.34",
+    "websockets>=14",
 ]
 
 [project.optional-dependencies]
-dev = ["pytest>=8"]
+dev = ["pytest>=8", "httpx2"]
 
 [tool.setuptools]
 packages = ["project_hybrid"]
+
+[tool.setuptools.package-data]
+project_hybrid = ["web/*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
