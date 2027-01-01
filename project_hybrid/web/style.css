@@ -33,7 +33,10 @@ select { font: inherit; color: inherit; background: var(--paper); border: 0; bor
 #sections button { margin-right: 1.5rem; }
 header label { display: inline-flex; align-items: center; gap: .5rem; }
 #cap { width: 9rem; accent-color: var(--ink); }
-#cap-value { min-width: 2.2rem; font-variant-numeric: tabular-nums; }
+#line-steer { width: 6rem; accent-color: var(--ink); }
+#line-steer-label[hidden] { display: none; }
+#cap-value, #line-steer-value { min-width: 2.2rem; font-variant-numeric: tabular-nums; }
+.together { display: inline-flex; flex-wrap: wrap; gap: inherit; }
 .quiet { background: none; padding: .3rem 0; text-decoration: underline; text-underline-offset: .2em; }
 
 main { display: grid; grid-template-columns: minmax(0, 1fr) 20rem; gap: 1rem 2.5rem; margin-top: .5rem; }
@@ -46,6 +49,7 @@ main { display: grid; grid-template-columns: minmax(0, 1fr) 20rem; gap: 1rem 2.5
 .asphalt { stroke: var(--asphalt); stroke-width: 44; }
 .unknown { stroke: var(--muted); stroke-width: 3; stroke-dasharray: 4 14; stroke-linecap: round; }
 .centre { stroke: var(--paper); stroke-width: 2; stroke-dasharray: 14 12; opacity: .7; }
+.plan { stroke: var(--flag); stroke-width: 4; stroke-linejoin: round; }
 .joint { stroke: var(--paper); stroke-width: 3; }
 .line { stroke: #fff; stroke-width: 10; }
 .marker { transition: transform .1s linear; }

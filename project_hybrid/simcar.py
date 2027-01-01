@@ -16,6 +16,10 @@ from project_hybrid import protocol
 
 TOP_SPEED = 1.8  # m/s at throttle 127 (HybridX's estimate; not measured by us)
 RESPONSE_TIME = 0.25  # s; how slowly the car follows the throttle (invented)
+# Steering while the lane keeping pulls the car back to the middle (all invented): the steering
+# value that would push the car to the edge of its lane, for each assist level.
+STEER_TO_THE_EDGE = {0x22: 75, 0x42: 40, 0x52: 25, 0x62: 5}
+SIDEWAYS_TIME = 0.15  # s; how slowly the car moves across the lane
 TIME_STEP = 0.005  # s; the simulation advances in steps of this size
 
 
@@ -63,12 +67,14 @@ class SimCar:
         self.speed = 0.0  # m/s, negative = backwards
         self.start = start
         self.distance = start  # m from the beginning of the start/finish piece in the first lap
+        self.place = 0.0  # across the lane: -1 is the left edge, 1 the right edge
         self.off_track = False
         self.battery_raw = 155
         self.rejected_frames = 0
 
         self._throttle = 0
         self._steer_byte = 0
+        self._assist = protocol.ASSIST_HIGH
         self._track_mode = False
         self._counter = 0
         self._since_command = 0.0
@@ -100,6 +106,7 @@ class SimCar:
             return
         self._throttle = _decode_throttle(frame[6])
         self._steer_byte = frame[7]
+        self._assist = frame[10]
         self._track_mode = bool(frame[14] & protocol.TRACK_MODE)
         self._since_command = 0.0
 
@@ -120,6 +127,7 @@ class SimCar:
         """Put the car back where it stood at first, as you would by hand."""
         self.distance = self.start
         self.speed = 0.0
+        self.place = 0.0
         self.off_track = False
 
     def _move(self) -> None:
@@ -132,7 +140,13 @@ class SimCar:
         target = self._throttle / protocol.MAX_THROTTLE * self.top_speed
         self.speed += (target - self.speed) * TIME_STEP / RESPONSE_TIME
         self.distance += self.speed * TIME_STEP
-        if abs(self.speed) > self.piece.max_speed:
+        # The place across the lane does NOT change how fast a curve can be driven here. So the
+        # simulation can show that a line gets steered, but not that it is faster.
+        steer = (self._steer_byte + 128) % 256 - 128
+        wanted = steer / STEER_TO_THE_EDGE.get(self._assist, 5)
+        if self.speed > 0.05:
+            self.place += (wanted - self.place) * TIME_STEP / SIDEWAYS_TIME
+        if abs(self.speed) > self.piece.max_speed or abs(self.place) > 1:
             self.off_track = True
             self.speed = 0.0
 

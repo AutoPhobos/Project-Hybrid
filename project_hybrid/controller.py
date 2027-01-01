@@ -11,6 +11,7 @@ from dataclasses import replace
 
 from project_hybrid import protocol
 from project_hybrid.driver import LEARN_ALONE, Driver
+from project_hybrid.line import LineChoice, LinePlan, limit_change
 from project_hybrid.safety import Watchdog
 from project_hybrid.settings import Settings, Training
 from project_hybrid.tiles import TileType, describe_tile, is_straight
@@ -42,9 +43,11 @@ class Controller:
         self.tiles = tiles
         self.store = store
         self.training = Training()
+        self.line = LineChoice()
         self.driving = False
         self.driver: Driver | None = None  # stays after a stop, so the dashboard can show the result
         self.throttle = 0  # what the last command contained
+        self.steer = 0  # the same
         self.stop_reason: str | None = None
         self.events = deque(maxlen=50)  # newest last
         self.recent_tiles = deque(maxlen=12)  # newest last
@@ -85,16 +88,20 @@ class Controller:
             slowest=slowest,
             known_track=known_track,
             may_learn=alone,
+            line=self.line,
         )
         self._track_changed = False
         self._watchdog = Watchdog(self.settings, now)
         self.driving = True
         self.event("Started")
+        if self.line != LineChoice():
+            self.event(f"Line: {self.line.key}")
 
     def stop(self, reason: str) -> None:
         was_driving = self.driving
         self.driving = False
         self.throttle = 0
+        self.steer = 0
         self.stop_reason = reason
         self.event(f"Stopped: {reason}")
         if was_driving:
@@ -159,10 +166,11 @@ class Controller:
             ceiling = self.traffic_ceiling()
             self.throttle = wanted if ceiling is None else max(0, min(wanted, ceiling))
             self.driver.sent(self.throttle, wanted, now)
+            self.steer = limit_change(self.steer, self.driver.steer())
             flags = protocol.TRACK_MODE | protocol.HEADLIGHTS
             if self.throttle == 0:
                 flags |= protocol.BRAKE_LIGHT
-            return protocol.build_command(throttle=self.throttle, flags=flags)
+            return protocol.build_command(throttle=self.throttle, steer=self.steer, flags=flags)
         except Exception as error:
             self.stop(f"error in the driver: {error!r}")
             return protocol.stop_command()
@@ -218,8 +226,11 @@ class Controller:
         if not driver or not driver.track:
             return None
         racer = driver.racer
+        plan = LinePlan(driver.track.sections, self.tiles, self.line)
         return {
             "best_lap": driver.track.best_lap,
+            "best_laps": driver.track.best_laps(),
+            "steer": self.steer,
             # Where the car is. Unknown while it is stopped or does not match the map.
             "index": racer.index if self.driving and not racer.lost else None,
             "progress": round(racer.progress(), 3),
@@ -227,11 +238,14 @@ class Controller:
                 {
                     "tile": describe_tile(section.tile, self.tiles),
                     "straight": is_straight(section.tile, self.tiles),
+                    "turn": self.tiles[section.tile].turn if section.tile in self.tiles else 0,
                     "duration": section.duration,
                     "pieces": section.pieces,
                     "speed": section.speed,
                     "limit": section.limit,
+                    # The planned place across the lane, from the start to the end of the section
+                    "line": [round(plan.place(index, step / 20), 2) for step in range(21)],
                 }
-                for section in driver.track.sections
+                for index, section in enumerate(driver.track.sections)
             ],
         }

@@ -19,6 +19,12 @@
     <label title="The car never gets more than this. It works its way up lap by lap.">
       Top throttle <input type="range" id="cap" step="1"> <output id="cap-value"></output>
     </label>
+    <span class="together">
+    <label title="Where the car should drive in its lane. Every line has its own speeds.">Line <select id="line"></select></label>
+    <label id="line-steer-label" title="How far the car steers to the side for the line. Start low: the car can't report where it is in the lane.">
+      Steering <input type="range" id="line-steer" step="5"> <output id="line-steer-value"></output>
+    </label>
+    </span>
     <button id="connect" class="quiet" title="Connects without driving. Push the car by hand to check the tile codes.">Connect and listen</button>
     <button id="disconnect" class="quiet">Disconnect</button>
   </header>
@@ -68,13 +74,14 @@
 
     <section id="sections" hidden>
       <h2>Learned track<span class="whose"></span></h2>
-      <p>Order and length of the sections are measured. The shape of the drawing is not: the car can't report it.</p>
+      <p>Order and length of the sections are measured. The shape of the drawing is not: the car can't report it. The yellow line is where the car should drive, as seen from the car. The app can't check if it really does, so watch the car.</p>
       <div class="scroll">
         <table>
           <thead><tr><th>Section</th><th>Tile</th><th>Pieces (estimate)</th><th>Throttle</th><th>Limit found</th></tr></thead>
           <tbody id="rows"></tbody>
         </table>
       </div>
+      <p id="best-laps"></p>
       <button id="track_changed" class="quiet">I changed the track</button>
       <button id="reset_speeds" class="quiet">Reset speeds and limits</button>
     </section>

@@ -16,6 +16,14 @@ class TileType:
     kind: str  # "straight" or "curve"
     confirmed: bool  # True only after a check on the real track
 
+    @property
+    def turn(self) -> int:
+        """-1 for a left curve, 1 for a right curve, 0 for anything else. Taken from the name."""
+        words = self.name.lower().split()
+        if self.kind != "curve" or ("left" in words) == ("right" in words):
+            return 0
+        return -1 if "left" in words else 1
+
 
 def load_tiles(path: Path = DEFAULT_PATH) -> dict[int, TileType]:
     """Read the config file. Raises ValueError with a clear message if an entry is wrong."""

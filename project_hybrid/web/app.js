@@ -3,6 +3,7 @@ const $ = (id) => document.getElementById(id);
 const IDLE = 'Put the car on the track and press Start.';
 const COLOURS = ['#ffc61a', '#4fb3f0', '#7ed083', '#f59bc0', '#f4f7f8', '#c3a6f0'];   // by car number
 const colourOf = (car) => COLOURS[(car.number - 1) % COLOURS.length];
+let lineSteer = 1;   // the steering value that belongs to the edge of the lane
 let shownId = null;   // the car whose laps, tiles, log and speeds are on the page
 const MODES = {
   'looking for start/finish': 'Driving slowly to find start/finish',
@@ -34,6 +35,10 @@ $('cap').oninput = () => { $('cap-value').textContent = $('cap').value; };
 $('cap').onchange = () => send('throttle_cap', { value: Number($('cap').value) });
 $('training').onchange = () => send('training', { mode: $('training').value });
 
+const sendLine = () => send('line', { name: $('line').value, steer: Number($('line-steer').value) });
+$('line-steer').oninput = () => { $('line-steer-value').textContent = $('line-steer').value; };
+$('line').onchange = $('line-steer').onchange = sendLine;
+
 // Space always stops. It must never press the focused button, so both events are swallowed.
 for (const type of ['keydown', 'keyup']) {
   addEventListener(type, (event) => {
@@ -63,6 +68,7 @@ function fill(list, items, make) {
 
 function show(state) {
   const { cars, driving, busy } = state;
+  lineSteer = state.line_steer;
   const connected = cars.some((car) => car.connection !== 'disconnected');
   const shown = cars.find((car) => car.id === shownId) ?? cars.find((car) => car.selected) ?? cars[0] ?? null;
   shownId = shown?.id ?? null;
@@ -82,6 +88,13 @@ function show(state) {
   when('cap', [state.throttle_cap_range, state.throttle_cap], ([[min, max], value]) => {
     Object.assign($('cap'), { min, max, value });
     $('cap-value').textContent = value;
+  });
+  $('line').disabled = $('line-steer').disabled = driving || busy;
+  when('line', [state.lines, state.line, state.line_steer_range, state.line_steer], ([names, chosen, [min, max], value]) => {
+    $('line').replaceChildren(...names.map((name) => new Option(name, name, false, name === chosen)));
+    Object.assign($('line-steer'), { min, max, value });
+    $('line-steer-value').textContent = value;
+    $('line-steer-label').hidden = chosen === 'centre';
   });
   $('source').disabled = connected || busy;
   document.querySelector(`[value=${state.simulated ? 'simulated' : 'real'}]`).checked = true;
@@ -113,7 +126,11 @@ function show(state) {
   $('log-file').textContent = shown?.log_file ? `Saved in logs/${shown.log_file}` : '';
 
   const sections = shown?.track?.sections ?? null;
-  when('road', sections?.map(({ straight, duration }) => [straight, duration]) ?? null, () => drawRoad(sections));
+  when('road', sections?.map(({ straight, duration, turn, line }) => [straight, duration, turn, line]) ?? null, () => drawRoad(sections));
+  when('best-laps', Object.entries(shown?.track?.best_laps ?? {}), (laps) => {
+    $('best-laps').hidden = laps.length === 0;
+    $('best-laps').textContent = `Best lap with each line: ${laps.map(([name, time]) => `${name} ${seconds(time)}`).join('; ')}`;
+  });
   when('table', [sections, shown?.track?.index], () => drawTable(sections, shown?.track?.index));
   // Only cars on the same layout can be shown on this drawing.
   const tiles = (car) => car.track?.sections.map((section) => section.tile).join();
@@ -154,10 +171,13 @@ function drawCars(cars, locked) {
 }
 
 // ---- Track drawing ----
-// A loop where every section is as long as the car needed for it. Starts at the top left, clockwise.
+// A loop where every section is as long as the car needed for it. It starts at the top, and goes
+// clockwise, or the other way round if the car turns left more than right. So the inside of most
+// curves is the inside of the drawing.
 const LOOP = 'M 250 50 H 550 A 200 200 0 0 1 550 450 H 250 A 200 200 0 0 1 250 50 Z';
 const SVG = 'http://www.w3.org/2000/svg';
-let loop, starts = [];   // starts[i]: where section i begins, 0 to 1
+const TOP = 300;   // length of the straight at the top
+let loop, leftward = false, starts = [];   // starts[i]: where section i begins, 0 to 1
 
 function draw(path, className) {
   const element = document.createElementNS(SVG, 'path');
@@ -169,7 +189,7 @@ function draw(path, className) {
 // One part of the loop, as a list of points.
 function part(from, to) {
   const length = loop.getTotalLength(), steps = Math.max(2, Math.ceil((to - from) * length / 5));
-  const points = Array.from({ length: steps + 1 }, (_, i) => loop.getPointAtLength((from + (to - from) * i / steps) * length));
+  const points = Array.from({ length: steps + 1 }, (_, i) => at(from + (to - from) * i / steps));
   return 'M ' + points.map(({ x, y }) => `${x.toFixed(1)} ${y.toFixed(1)}`).join(' L ');
 }
 // A line across the road.
@@ -179,8 +199,9 @@ function across(position, className, width) {
 }
 // Point on the loop, and the direction across the road.
 function at(position) {
-  const length = loop.getTotalLength(), d = ((position % 1) + 1) % 1 * length;
-  const a = loop.getPointAtLength(d), b = loop.getPointAtLength((d + 1) % length);
+  const length = loop.getTotalLength();
+  const point = (d) => loop.getPointAtLength((((leftward ? TOP - d : d) % length) + length) % length);
+  const a = point(position * length), b = point(position * length + 1);
   return { x: a.x, y: a.y, angle: Math.atan2(b.y - a.y, b.x - a.x) + Math.PI / 2 };
 }
 
@@ -188,6 +209,7 @@ function drawRoad(sections) {
   $('road').replaceChildren();
   if (!sections) { loop = draw(LOOP, 'unknown'); return; }
   loop = draw(LOOP, 'verge');
+  leftward = sections.reduce((sum, { turn, duration }) => sum + turn * duration, 0) < 0;
   const total = sections.reduce((sum, section) => sum + section.duration, 0);
   let position = 0;
   starts = sections.map((section) => { const start = position; position += section.duration / total; return start; });
@@ -197,8 +219,20 @@ function drawRoad(sections) {
   });
   draw(LOOP, 'asphalt');
   draw(LOOP, 'centre');
+  drawLine(sections);
   starts.slice(1, -1).forEach((start) => across(start, 'joint', 44));
   across(0, 'line', 58);
+}
+
+// The planned place in the lane, for every section a list of values from -1 (left) to 1 (right).
+const LANE = 13;   // how far from the middle the line is drawn
+function drawLine(sections) {
+  if (!sections.some((section) => section.line.some((place) => place !== 0))) return;
+  const points = sections.flatMap(({ line }, i) => line.map((place, step) => {
+    const { x, y, angle } = at(starts[i] + (starts[i + 1] - starts[i]) * step / (line.length - 1));
+    return `${(x + Math.cos(angle) * place * LANE).toFixed(1)} ${(y + Math.sin(angle) * place * LANE).toFixed(1)}`;
+  }));
+  draw(`M ${points.join(' L ')} Z`, 'plan');
 }
 
 const markers = {};   // by car id
@@ -209,8 +243,9 @@ function placeCars(cars) {
   for (const car of cars) {
     const marker = markers[car.id] ??= makeMarker(car);
     const from = starts[car.track.index], to = starts[car.track.index + 1];
-    const { x, y } = at(from + (to - from) * car.track.progress);
-    marker.style.transform = `translate(${x}px, ${y}px)`;
+    const { x, y, angle } = at(from + (to - from) * car.track.progress);
+    const aside = car.track.steer / lineSteer * LANE;
+    marker.style.transform = `translate(${x + Math.cos(angle) * aside}px, ${y + Math.sin(angle) * aside}px)`;
     if (!marker.isConnected) $('markers').append(marker);   // only now, or it would fly in from the corner
   }
 }
