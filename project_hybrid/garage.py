@@ -5,10 +5,13 @@ that stands or lies on the track is in the way of the others.
 """
 
 import asyncio
+import json
+from dataclasses import replace
 from pathlib import Path
 
 from project_hybrid import traffic
 from project_hybrid.connection import Car, find_cars
+from project_hybrid.protocol import MAX_THROTTLE
 from project_hybrid.session import Session
 from project_hybrid.settings import DEFAULT_TRAINING, Settings, load_training
 from project_hybrid.simcar import SimCar
@@ -20,7 +23,8 @@ SIMULATED_CARS = ((1.8, 0.0), (1.65, 0.35), (1.95, 0.7))
 
 class Garage:
     def __init__(self, settings: Settings, tiles: dict[int, TileType], data_folder: Path):
-        self.settings = settings
+        self._choice_file = data_folder / "dashboard.json"
+        self.settings = replace(settings, throttle_cap=self._saved_throttle_cap(settings))
         self.trainings = load_training()
         self.training = DEFAULT_TRAINING
         self.simulated = False
@@ -67,6 +71,16 @@ class Garage:
         """Takes effect at the next start."""
         if name in self.trainings:
             self.training = name
+
+    def set_throttle_cap(self, value) -> None:
+        """The most throttle any car ever gets. Remembered for the next time."""
+        if self.driving or self.busy or not self._valid_cap(value, self.settings):
+            return
+        self.settings = replace(self.settings, throttle_cap=value)
+        for session in self.sessions.values():
+            session.controller.settings = self.settings
+        self._data_folder.mkdir(parents=True, exist_ok=True)
+        self._choice_file.write_text(json.dumps({"throttle_cap": value}), encoding="utf-8")
 
     def track_changed(self) -> None:
         for session in self.sessions.values():
@@ -124,6 +138,8 @@ class Garage:
             "driving": self.driving,
             "busy": self.busy,
             "message": self.message,
+            "throttle_cap": self.settings.throttle_cap,
+            "throttle_cap_range": [self.settings.learn_throttle_max, MAX_THROTTLE],
             "training": self.training,
             "trainings": list(self.trainings),
             "cars": [
@@ -133,6 +149,18 @@ class Garage:
         }
 
     # ---- Inside ----
+
+    @staticmethod
+    def _valid_cap(value, settings: Settings) -> bool:
+        return type(value) is int and settings.learn_throttle_max <= value <= MAX_THROTTLE
+
+    def _saved_throttle_cap(self, settings: Settings) -> int:
+        """The choice from the last time, or the one from settings.toml."""
+        try:
+            value = json.loads(self._choice_file.read_text(encoding="utf-8"))["throttle_cap"]
+        except (OSError, ValueError, KeyError, TypeError):
+            return settings.throttle_cap
+        return value if self._valid_cap(value, settings) else settings.throttle_cap
 
     def _begin(self, work) -> None:
         """Run work in the background, unless something else is still running."""

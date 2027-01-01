@@ -74,6 +74,12 @@ It stops by itself when the car sends no data for 1 second, reads no track tile 
 - A lap in which a car was held up does not make it faster. Cars train best alone.
 - Click the name of a car to see its laps, log and speeds.
 
+## Top throttle
+
+The car's maximum is 127. The app starts with a limit of 40, to be on the safe side. Change it with **Top throttle** at the top of the dashboard while the car stands still. The app remembers it.
+
+The car does not jump to the new value: it still gets faster step by step after every clean lap. With a higher limit it will leave the track more often, and at a higher speed. Go up in steps, for example 60, then 80.
+
 ## Train faster
 
 Choose the training mode at the top of the dashboard:
@@ -93,7 +99,7 @@ More tips:
 
 ## Settings
 
-`config/settings.toml` holds the throttle cap, the learning speed, the timeouts and the step sizes. If the car is too fast or too slow in the first laps, change `learn_throttle`.
+`config/settings.toml` holds the throttle cap (used until you choose one in the dashboard), the learning speed, the timeouts and the step sizes. If the car is too fast or too slow in the first laps, change `learn_throttle`.
 
 ## If something does not work
 

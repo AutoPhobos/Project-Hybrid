@@ -16,6 +16,9 @@
       <label><input type="radio" name="source" value="simulated"> Simulation</label>
     </fieldset>
     <label>Training <select id="training"></select></label>
+    <label title="The car never gets more than this. It works its way up lap by lap.">
+      Top throttle <input type="range" id="cap" step="1"> <output id="cap-value"></output>
+    </label>
     <button id="connect" class="quiet" title="Connects without driving. Push the car by hand to check the tile codes.">Connect and listen</button>
     <button id="disconnect" class="quiet">Disconnect</button>
   </header>

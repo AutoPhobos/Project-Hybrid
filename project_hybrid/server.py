@@ -47,6 +47,8 @@ def create_app(garage: Garage, port: int) -> FastAPI:
                 garage.select(car, message.get("selected") is True)
             case "training":
                 garage.set_training(message.get("mode"))
+            case "throttle_cap":
+                garage.set_throttle_cap(message.get("value"))
             case "track_changed":
                 garage.track_changed()
             case "reset_speeds":
