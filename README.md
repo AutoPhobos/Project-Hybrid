@@ -86,9 +86,17 @@ Two cars start side by side, chase each other and overtake. On the real track th
 3. Tick both cars and choose the number of laps. Put them side by side, just before start/finish: the lower number on the left.
 4. Press Start. The lights go out, both cars roll to the line, and then the race begins.
 
-**How they overtake.** The car behind comes closer. Just before a long curve, it goes to the inside, and the other car keeps to the outside. The inside is the shorter way, so it gets past. Then both go back to the racing line.
+**How they overtake.** The car behind comes closer and attacks as soon as the track allows it. It goes to one side, the other car keeps to the other side and gives way, and then both go back to the racing line. The dashboard shows which move it is:
 
-- While the cars are side by side, they take curves with 45 at most. At the side of the track a car holds much less speed than in the middle: our car left the track there at 55 to 70.
+- **On the inside** of a long curve, the shorter way
+- **Around the outside** of a long curve. Every second attack in a curve
+- **On the straight**
+
+Often the car that was overtaken strikes back at once. In the simulation there are about 10 overtaking moves in 6 laps. For longer chases between them, raise `battle_rest` in `config/settings.toml`.
+
+Good to know:
+
+- While the cars are side by side, they take curves with 43 at most. At the side of the track a car holds much less speed than in the middle: our car left the track there at 55 to 70.
 - A car only drives a line that it has completed laps with. If you choose another one, it takes its fastest line, and the log says so. So let each car train the line first that you want to see in the battle.
 - The car in front drives a bit slower, so that there is always something to see. In the last lap nobody waits any more. For a race without waiting, set `battle_ease = 0` in `config/settings.toml`.
 - If one car has learned higher speeds, it holds back, except in the last lap.
