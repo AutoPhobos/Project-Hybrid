@@ -30,6 +30,8 @@ MISSING_SECONDS = 0.5
 # With so many tiles in a lap that don't fit, the dashboard shows the live map instead of the saved one.
 MAX_ODD_TILES = 3
 
+AT_SIDE = 0.8  # with this share of the steering, a car counts as being at the side
+
 
 class Controller:
     """The car only moves between start() and stop(). At any other time it gets stop commands."""
@@ -57,6 +59,9 @@ class Controller:
         self.stopped_off_track = False
         self.left_at: str | None = None  # where and how fast the car last left the track
         self._assist = protocol.ASSIST_HIGH  # of the last command
+        self._at_side = False  # the car has moved to the side of the track, for overtaking
+        self._on_line = False  # the last command was for the racing line, not for a side
+        self._on_line_seen = False  # the same, when the car last reported a tile
         self._last_throttle = 0  # when the car last reported a tile
         self.events = deque(maxlen=50)  # newest last
         self.recent_tiles = deque(maxlen=12)  # newest last
@@ -81,10 +86,11 @@ class Controller:
     def now(self) -> float:
         return self._clock()
 
-    def start(self, alone: bool = True, steer: int = 0) -> None:
+    def start(self, alone: bool = True, steer: int = 0, on_grid: bool = False) -> None:
         """
         alone: no other car is on the track. Only then may the car learn a new track.
         steer: with the wheels turned like this, for a start side by side.
+        on_grid: the car stands at start/finish.
         """
         if self.driving:
             return
@@ -108,12 +114,14 @@ class Controller:
             may_learn=alone,
             line=self.line,
             shown_line=self.shown_line,
+            on_grid=on_grid,
         )
         self._track_changed = False
         self._live.restart()
         self.stopped_off_track = False
         self.left_at = None
         self._assist = protocol.ASSIST_HIGH
+        self._at_side = self._on_line = self._on_line_seen = False
         self._watchdog = Watchdog(self.settings, now)
         self.driving = True
         self.steer = steer
@@ -191,7 +199,7 @@ class Controller:
                     self.left_at = self.driver.last_place(self._last_throttle)
                     self.event(f"Left the track {self.left_at}")
                 self.stop(problem.text)
-                if problem.left_track and self.learns_from_mistakes:
+                if problem.left_track and (self.learns_from_mistakes or self._on_line_seen):
                     self._left_track()
                 return protocol.stop_command()
             orders = self.orders()
@@ -204,11 +212,19 @@ class Controller:
             self.throttle = max(0, min(wanted, self.settings.throttle_cap))
             self.driver.sent(self.throttle, wanted, now)
             self.place = self.driver.place() if orders.place is None else orders.place
+            self._on_line = orders.place is None
+            if self._on_line or self.steer * self.place < 0:
+                self._at_side = False
             if orders.strength is None:
                 self.steer = limit_change(self.steer, round(self.place * self.line.steer))
             else:
-                if self.driver.racer and self.driver.racer.too_fast_for_the_side():
-                    self.place = 0.0  # first slower, then to the side
+                # First slower, then to the side. But once it is there, it stays there: the measured
+                # speed jumps around, and the steering must not do the same.
+                if abs(self.steer) >= AT_SIDE * orders.strength and self.steer * self.place > 0:
+                    self._at_side = True
+                racer = self.driver.racer
+                if racer and not self._at_side and racer.too_fast_for_the_side():
+                    self.place = 0.0
                 wanted_steer = round(self.place * orders.strength)
                 # A higher value means weaker lane keeping. First steer less, then weaken it, or
                 # the old steering would push the car off.
@@ -246,6 +262,7 @@ class Controller:
             self.driver.on_tile(telemetry.tile, now)
             if telemetry.tile is not None:
                 self._last_throttle = self.throttle
+                self._on_line_seen = self._on_line
             if self.driver.finished:
                 self.stop(self.driver.finished)
         except Exception as error:

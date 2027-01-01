@@ -5,15 +5,18 @@ be and on which side of the track it has to drive. It works like a scene in a fi
 cars play by the same plan, so an overtaking move is close but clean. If one car has learned
 higher speeds than the other, it holds back, except in the last lap.
 
+    start:    one car gets away a bit better than the other one, so they don't drive side by
+              side for long.
     chase:    the car in front drives the racing line, a bit slower than it could. The other
-              one comes closer, and stays behind it until there is a good place to attack.
+              one closes up until it is right behind it, and only then it attacks. From there
+              it does not take much to get past, so nobody has to slow down a lot.
     overtake: the attacker goes to one side and the other car to the other one. The attacker is
               faster, so it gets past. When it is clear in front, both go back to the racing
               line. There are several moves, see MOVES. Sometimes the car that was overtaken
               strikes back at once.
 
-Distances are in pieces of track (about 36 cm). All numbers are first guesses from the
-simulation and the logs, not tested on real cars yet.
+Distances are in pieces of track (about 36 cm). On our real track, the gap that the app
+estimates was about 5 cm off.
 """
 
 import random
@@ -24,11 +27,15 @@ from project_hybrid.traffic import PIECE, SIDE_SPEED, Orders, Position, follow
 
 LAST_LAP = 1  # in so many laps at the end, nobody waits for the other car any more
 
+# Start
+ROLL_SPEED = 35  # until both cars know where they are
+LATE_SECONDS = 0.5  # one car starts this much later
+
 # Chase
-FOLLOW_GAP = 0.65  # from the middle of one car to the middle of the other
-ATTACK_GAP = 1.2  # from here on the car behind may attack
-WAITING = 0.05  # the further behind the chaser is, the slower the car in front gets, per piece ...
-SLOWEST = 0.5  # ... down to this share
+ATTACK_GAP = 0.2  # so much more than the gap for following, and the car behind may attack
+WAITING = 0.5  # the further behind the chaser is, the slower the car in front gets, per piece ...
+SLOWEST = 0.6  # ... down to this share
+REJOIN_SECONDS = 0.6  # the cars need this to get from the side back to the line, so no full speed yet
 SHORTEST_REST = 1.0  # pieces of track; both cars need this to get back to the racing line
 STRIKE_BACK = 0.35  # so often, the car that was overtaken attacks again after the shortest rest
 
@@ -36,8 +43,8 @@ STRIKE_BACK = 0.35  # so often, the car that was overtaken attacks again after t
 CURVE_FROM, CURVE_TO = 0.8, 2.4  # an attack in a curve starts so many pieces before it
 STRAIGHT_FROM, STRAIGHT_TO = 0.0, 0.8  # an attack on a straight starts so many pieces before it
 OUTSIDE = 0.5  # so often, an attack in a curve goes around the outside
-SETTLE_SECONDS = 0.7  # both cars need this to get to their sides
-CLEAR = 0.9  # so far in front, a car may go back to the racing line. The gap is only an estimate
+SETTLE_SECONDS = 1.0  # both cars need this to get to their sides
+CLEAR = 0.55  # so far in front, a car may go back to the racing line. The gap is only an estimate
 SIDE_PACE = 0.92  # next to another car, neither of them is on its best line
 GIVE_WAY_MORE = 0.03  # ... and with every piece of track a bit more
 MAX_ATTACK = 1.0  # laps; after that the car in front stays in front
@@ -51,12 +58,12 @@ class Move:
     give_way: float  # the car that is overtaken is this much slower
 
 
-INSIDE = Move("on the inside", 0.25)  # the shorter way
+INSIDE = Move("on the inside", 0.15)  # the shorter way
 # The longer way, about 7 cm per piece, so the other car has to give way more.
-AROUND = Move("around the outside", 0.40)
-STRAIGHT = Move("on the straight", 0.30)
-START = Move("at the start", 0.25)
-ESCAPE = Move("back", 0.25)  # the cars came too close to each other
+AROUND = Move("around the outside", 0.27)
+STRAIGHT = Move("on the straight", 0.18)
+START = Move("at the start", 0.15)
+ESCAPE = Move("back", 0.2)  # the cars came too close to each other
 
 
 @dataclass
@@ -78,6 +85,7 @@ class Battle:
         learn_throttle: int,
         pace: float = 0.95,
         rest: float = 4.0,
+        gap: float = 16.0,
         event: Callable[[str], None] = lambda text: None,
         choice: random.Random | None = None,
     ):
@@ -87,6 +95,7 @@ class Battle:
         ease: how much slower the car in front drives. 0: a race without any waiting.
         pace: share of the learned speeds that the cars use.
         rest: at most so many pieces of track between two attacks.
+        gap: how close the car behind follows, in cm from middle to middle.
         """
         self.laps = laps
         self.overtakes = 0
@@ -104,6 +113,8 @@ class Battle:
         self._front = self._random.choice(numbers)
         self._longest_rest = max(rest, SHORTEST_REST)
         self._rest = self._longest_rest
+        self._gap = gap / PIECE
+        self._started: float | None = None
         self.move = START
         self._beside = False  # the cars are on their sides, or were when the race ended
         # Attacks begin before curves and straights of at least two pieces, if the track has any.
@@ -123,7 +134,12 @@ class Battle:
         if known:
             self._move(now)
         if self.phase == "start":
-            return Orders(self._slow, place=self._sides[number], practise=False)
+            if self._started is None:
+                self._started = now
+            late = number != self._front and now - self._started < LATE_SECONDS
+            return Orders(
+                ROLL_SPEED, place=self._sides[number], practise=False, roll=0 if late else ROLL_SPEED
+            )
         if not known:
             # One car has lost its place. Both go slowly until it has found it again.
             return Orders(self._slow, place=self._place(number), practise=False)
@@ -176,6 +192,8 @@ class Battle:
         front, rear = self._order()
         if self.phase == "start":
             self._event("Go!")
+            if front.total - rear.total > self._gap:
+                self._front = front.number  # whoever was put down in front
             self._begin("overtake", now)
         elif self.winner is not None:
             self.phase = "finished"
@@ -202,11 +220,11 @@ class Battle:
 
     def _chase(self, front: _Racer, rear: _Racer, now: float) -> None:
         gap = front.total - rear.total
-        if gap < FOLLOW_GAP / 2:  # much closer than planned: better side by side than into each other
+        if gap < self._gap / 2:  # much closer than planned: better side by side than into each other
             self._attack(front, rear, self._sides[front.number], ESCAPE, now)
             return
         rested = front.total - self._since_place > self._rest
-        if rested and gap < ATTACK_GAP:
+        if rested and gap < self._gap + ATTACK_GAP:
             move, side = self._next_move(rear.place)
             if move:
                 self._attack(rear, front, side, move, now)
@@ -270,6 +288,8 @@ class Battle:
         ceiling, pace, curve_speed = None, self._pace, None
         # A car that has learned higher speeds would just drive away.
         equal = min(1.0, other.learned / self._positions[number].learned)
+        if self.phase == "chase" and now - self._since < REJOIN_SECONDS:
+            curve_speed = SIDE_SPEED * self._pace
         final = front.total >= (self.laps - LAST_LAP) * self._lap
 
         if self.phase == "overtake":
@@ -278,7 +298,7 @@ class Battle:
             if number != self._front:
                 driven = max(0.0, front.total - self._since_place)
                 give_way = 1 - self.move.give_way - GIVE_WAY_MORE * driven
-                pace *= max(SLOWEST, equal * give_way)
+                pace *= equal * max(SLOWEST, give_way)
                 curve_speed *= max(SLOWEST, give_way)
             settled = now - self._since > SETTLE_SECONDS or self._leader is None
             if behind and not settled:
@@ -287,7 +307,8 @@ class Battle:
             if behind:
                 ceiling = self._follow(gap, other)
             elif self._ease and not final:
-                pace *= max(SLOWEST, equal * (1 - self._ease - WAITING * max(0.0, gap - 1)))
+                waiting = WAITING * max(0.0, gap - self._gap)
+                pace *= equal * max(SLOWEST, 1 - self._ease - waiting)
         if self.phase == "finished":
             ceiling = min(ceiling or self._slow, self._slow)
         if behind and other.standing and gap < 3:
@@ -297,7 +318,7 @@ class Battle:
         )
 
     def _follow(self, gap: float, ahead: Position) -> float:
-        return max(follow(gap * PIECE, FOLLOW_GAP * PIECE, ahead.speed, self._braking), self._slow * 0.5)
+        return max(follow(gap * PIECE, self._gap * PIECE, ahead.speed, self._braking), self._slow * 0.5)
 
     def _stop(self, now: float) -> str | None:
         times = [car.finished for car in self._cars.values() if car.finished is not None]

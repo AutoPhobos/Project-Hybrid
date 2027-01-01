@@ -27,6 +27,8 @@ battle_ease = 8             # the car in front drives this many percent slower, 
                             # catch up. 0: a real race, nobody waits
 battle_rest = 4.0           # pause between two attacks: from 1 up to this many pieces of track,
                             # different every time. 1: always attacking. 12: long chases
+battle_gap = 16             # how close the car behind follows before it attacks, in cm from the
+                            # middle of one car to the middle of the other. At least 12
 
 # ---- Dashboard ----
 port = 8000
