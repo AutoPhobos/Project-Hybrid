@@ -72,9 +72,26 @@ It stops by itself when the car sends no data for 1 second, reads no track tile 
 
 - All cars start together. **Whatever stops one car stops all of them**, because it may be in the way.
 - Every car has its own speeds and limits. A car that is new on a known track starts a bit slower than the one that learned it.
-- A car that gets too close to another one slows down. This works with estimated places, so it avoids most collisions, not all. To change the distance, add for example `min_gap_seconds = 2.0` to `config/settings.toml` (normally 1.5).
+- A car that gets too close to another one slows down little by little. This works with estimated places, so it avoids most collisions, not all. To change the distance, add for example `min_gap_seconds = 2.0` to `config/settings.toml` (normally 1.5).
 - A section in which a car was held up does not count as practice. Cars train best alone.
 - Click the name of a car to see its laps, log and speeds.
+
+## Battle
+
+Two cars start side by side, chase each other and overtake. **Only tested in the simulation so far.**
+
+1. **Training:** let each car drive alone for some minutes, until it has got faster.
+2. Choose **Battle** at the top. Put one car alone on the track and press **Steering test** next to its name. It takes one to two minutes. Do the same with the other car. You need this only once per car.
+3. Tick both cars and choose the number of laps. Put them side by side, just before start/finish: the lower number on the left.
+4. Press Start. The lights go out, both cars roll to the line, and then the race begins.
+
+**How they overtake.** The car behind comes closer. Just before a long curve, it goes to the inside, and the other car keeps to the outside. The inside is the shorter way, so it gets past. Then both go back to the racing line.
+
+- The car in front drives a bit slower, so that there is always something to see. In the last lap nobody waits any more. For a race without waiting, set `battle_ease = 0` in `config/settings.toml`.
+- If one car has learned higher speeds, it holds back, except in the last lap.
+- In a battle the cars use 95 % of their learned speeds, and learn nothing. Whoever leaves the track loses, both cars stop, and the next battle is 5 % slower until you restart the app.
+
+**What the steering test does.** Two cars only fit next to each other if each one keeps to its side. But a car does not report where it is across the track. So it drives one lap steering to the right and one to the left. On the inside of a curve the way is shorter, and that shows how many centimetres it has moved. The app raises the steering until it is about 3 cm, and tries a weaker lane keeping if needed.
 
 ## Top throttle
 
@@ -97,7 +114,7 @@ Choose **Line** at the top of the dashboard while the car stands still:
 
 **Steering** sets how far it goes to the side. The yellow line on the track shows the plan.
 
-**This is an experiment.** The car does not report where it is in its lane, so the app steers without seeing the result. Lane keeping stays fully on and pulls the car back to the middle. The app adds a little steering against it. How far that moves the real car is unknown.
+**This is an experiment.** The car does not report where it is in its lane, so the app steers without seeing the result. Lane keeping stays fully on and pulls the car back to the middle. In the log of our second car, steering 30 and 40 moved it by about 1 cm at most. The steering test (see Battle) measures it.
 
 Try it like this:
 
@@ -186,6 +203,8 @@ project_hybrid/sim_demo.py   two laps in the simulation
 project_hybrid/connection.py Bluetooth link, simulated link, 45 ms command stream
 project_hybrid/controller.py decides what the car gets
 project_hybrid/safety.py     the watchdog: when must the car stop
+project_hybrid/battle.py     the battle: who attacks when and where, who has won
+project_hybrid/steering_test.py  how much steering moves a car to the side
 project_hybrid/trackmap.py   laps, sections, the learned track as a file in tracks/
 project_hybrid/racer.py      race mode: where is the car, when to brake
 project_hybrid/optimiser.py  raises the speed per section, learns limits and braking points
@@ -213,7 +232,8 @@ Found in the log of our first real drive:
 - Tile code `0x00` means: no track here. The car reported it after every time it left the track
 - One piece of track is about 36 long in "speed x seconds", so one unit of speed is about 0.01 m/s
 - The car follows the throttle at once. When it jumps by about 65 or more, the wheels spin and the car slides off. It survived jumps of 51
-- Identical pieces in a row show up as one long tile
+- Identical pieces in a row show up as one long tile. But byte 11 goes up by one with every piece, so they can be counted
+- In about 90 laps, the second car took all curves cleanly at up to about 85, and misread no tile while racing. At the start, after it was put on the track by hand, it did
 - Right and left curves (`0x04`, `0x03`) and straights (`0x02`) fit the sideways acceleration
 
 Checked on a real car by HybridX, not yet by us:
@@ -227,9 +247,9 @@ Unknown:
 - how often it misreads tiles
 - how far a steering value moves the car in its lane while lane keeping is on, and whether a racing line makes it faster
 - the battery scale
-- the rest of a notification: byte 11 counts up with the distance, byte 15 is 8 for about a second after start/finish
+- the rest of a notification: byte 15 is 8 for about a second after start/finish
 
-The simulated car uses the top speed, the length of a piece, the grip and the sliding from that log. How fast a curve can be driven is made up. Otherwise it takes the worst case where the real behaviour is unknown: it reports identical neighbouring tiles as one, and it keeps driving when commands stop. In the simulation a racing line is not faster, because nobody knows if it is.
+The simulated car uses the top speed, the length of a piece, the grip and the sliding from that log. How fast a curve can be driven is made up. Otherwise it takes the worst case where the real behaviour is unknown: it reports identical neighbouring tiles as one, and it keeps driving when commands stop. In the simulation a racing line is not faster, except that the way on the inside of a curve is shorter. Simulated cars drive through each other: the tests check that they never touch.
 
 ## Credits
 
