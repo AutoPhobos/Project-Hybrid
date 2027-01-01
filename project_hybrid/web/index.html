@@ -4,17 +4,72 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Project Hybrid</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="style.css">
 </head>
 <body>
-  <h1>Project Hybrid</h1>
-  <p>Start learns the track with slow laps. Connect only listens, so you can push the car by hand.</p>
-  <label><input type="checkbox" id="simulated"> Simulated car</label>
-  <button id="start">Start</button>
-  <button id="connect">Connect</button>
-  <button id="disconnect">Disconnect</button>
-  <button id="stop">STOP (space)</button>
-  <pre id="status"></pre>
-  <pre id="events"></pre>
+  <header>
+    <h1>Project Hybrid</h1>
+    <fieldset id="source">
+      <legend class="hidden">Which car</legend>
+      <label><input type="radio" name="source" value="real" checked> Real car</label>
+      <label><input type="radio" name="source" value="simulated"> Simulation</label>
+    </fieldset>
+    <p id="car">Not connected</p>
+    <p id="battery" title="The battery scale is an estimate and not confirmed."></p>
+    <button id="connect" class="quiet" title="Connects without driving. Push the car by hand to check the tile codes.">Connect and listen</button>
+    <button id="disconnect" class="quiet">Disconnect</button>
+  </header>
+
+  <main>
+    <section id="circuit" aria-label="Track">
+      <svg viewBox="0 0 800 500" aria-hidden="true">
+        <g id="road"></g>
+        <g id="marker" hidden><circle r="17"/><circle r="7"/></g>
+      </svg>
+      <div id="infield">
+        <div id="message">
+          <p id="status" role="status">Put the car on the track and press Start.</p>
+          <p id="clock"></p>
+        </div>
+        <div id="controls">
+          <button id="start">Start</button>
+          <button id="stop">Stop</button>
+        </div>
+        <p id="hint">The spacebar stops the car too.</p>
+      </div>
+    </section>
+
+    <aside>
+      <section>
+        <h2>Laps</h2>
+        <p id="no-laps">Lap times show up here.</p>
+        <ol id="laps" reversed></ol>
+      </section>
+      <section>
+        <h2>Tiles read</h2>
+        <p id="no-tiles">The newest tile shows up here first.</p>
+        <ul id="tiles"></ul>
+      </section>
+      <section>
+        <h2>Log</h2>
+        <ul id="events"></ul>
+        <p id="log-file"></p>
+      </section>
+    </aside>
+
+    <section id="sections" hidden>
+      <h2>Learned track</h2>
+      <p>Order and length of the sections are measured. The shape of the drawing is not: the car can't report it.</p>
+      <div class="scroll">
+        <table>
+          <thead><tr><th>Section</th><th>Tile</th><th>Pieces (estimate)</th><th>Throttle</th><th>Limit found</th></tr></thead>
+          <tbody id="rows"></tbody>
+        </table>
+      </div>
+      <button id="reset_speeds" class="quiet">Reset speeds and limits</button>
+    </section>
+  </main>
   <script src="app.js"></script>
 </body>
 </html>

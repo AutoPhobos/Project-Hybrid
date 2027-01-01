@@ -1,0 +1,93 @@
+:root {
+  --floor: #d3dee3;
+  --paper: #eef3f5;
+  --asphalt: #3c464e;
+  --ink: #14242d;
+  --muted: #465a65;
+  --kerb: #c8202f;
+  --flag: #ffc61a;
+  /* Bahnschrift is the road sign typeface that comes with Windows. */
+  font-family: Bahnschrift, "DIN Alternate", "Segoe UI", sans-serif;
+  font-size: 17px;
+  line-height: 1.45;
+  color: var(--ink);
+  background: var(--floor);
+}
+* { box-sizing: border-box; }
+body { margin: 0 auto; max-width: 1400px; padding: 1rem 1.5rem 2rem; }
+h1, h2, p, ol, ul { margin: 0; }
+h1 { font-size: 1.5rem; font-weight: 700; font-stretch: 75%; }
+h2 { font-size: 1.15rem; font-weight: 600; margin-bottom: .4rem; }
+[hidden] { display: none !important; }
+.hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+
+header { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem 1.5rem; }
+#source { display: flex; gap: 1rem; border: 0; margin: 0; padding: 0; }
+#source:disabled { color: var(--muted); }
+#car { margin-left: auto; }
+
+button { font: inherit; color: inherit; border: 0; cursor: pointer; }
+button:disabled { cursor: default; opacity: .45; }
+:focus-visible { outline: 3px solid var(--ink); outline-offset: 3px; }
+.quiet { background: none; padding: .3rem 0; text-decoration: underline; text-underline-offset: .2em; }
+
+main { display: grid; grid-template-columns: minmax(0, 1fr) 20rem; gap: 1rem 2.5rem; margin-top: .5rem; }
+
+#circuit { position: relative; }
+#circuit svg { display: block; width: 100%; }
+#road path { fill: none; }
+.verge { stroke: var(--paper); stroke-width: 58; }
+.kerb { stroke: var(--kerb); stroke-width: 58; }
+.asphalt { stroke: var(--asphalt); stroke-width: 44; }
+.unknown { stroke: var(--muted); stroke-width: 3; stroke-dasharray: 4 14; stroke-linecap: round; }
+.centre { stroke: var(--paper); stroke-width: 2; stroke-dasharray: 14 12; opacity: .7; }
+.joint { stroke: var(--paper); stroke-width: 3; }
+.line { stroke: #fff; stroke-width: 10; }
+#marker { transition: transform .1s linear; }
+#marker circle:first-child { fill: var(--flag); stroke: var(--ink); stroke-width: 3; }
+#marker circle:last-child { fill: var(--ink); }
+
+#infield {
+  position: absolute; inset: 20% 15%;
+  /* The buttons stay in the middle, whatever the text above them does: Stop must never move. */
+  display: grid; grid-template-rows: 1fr auto 1fr; justify-items: center; gap: .6rem;
+  text-align: center;
+}
+#message { align-self: end; display: flex; flex-direction: column; align-items: center; }
+#status { font-size: 1.25rem; max-width: 30ch; text-wrap: balance; }
+#clock { font-size: clamp(2.5rem, 7vw, 5rem); font-weight: 700; font-stretch: 75%; line-height: 1; font-variant-numeric: tabular-nums; }
+#clock:empty { display: none; }
+#controls { display: flex; gap: 1rem; }
+#controls button { min-width: 8.5rem; padding: .7rem 1.5rem; font-size: 1.6rem; font-weight: 700; border-radius: .5rem; }
+#start { background: var(--flag); }
+#stop { background: var(--kerb); color: #fff; }
+#hint { color: var(--muted); }
+
+aside { display: flex; flex-direction: column; gap: 1.5rem; }
+aside p, #sections p { color: var(--muted); }
+#laps { list-style: none; padding: 0; max-height: 15rem; overflow: auto; font-variant-numeric: tabular-nums; }
+#laps li { display: flex; gap: 1rem; font-size: 1.1rem; padding-right: .5rem; }
+#laps span { color: var(--muted); min-width: 4rem; }
+#laps .best { font-weight: 700; }
+#laps .best::after { content: "best"; background: var(--flag); padding: 0 .4rem; border-radius: .25rem; }
+#events, #tiles { list-style: none; padding: 0; max-height: 11.5rem; overflow: auto; }
+#events li, #tiles li { padding: .15rem 0; overflow-wrap: anywhere; }
+#log-file { margin-top: .4rem; }
+
+#sections { grid-column: 1 / -1; }
+.scroll { overflow-x: auto; }
+table { border-collapse: collapse; margin: .6rem 0; font-variant-numeric: tabular-nums; }
+th, td { text-align: left; padding: .3rem 1.5rem .3rem 0; white-space: nowrap; }
+th { font-weight: 600; }
+tr.here td { background: var(--flag); }
+
+@media (max-width: 950px) {
+  main { grid-template-columns: minmax(0, 1fr); }
+  #car { margin-left: 0; }
+}
+@media (max-width: 650px) {
+  body { padding: 1rem; }
+  /* The loop gets too small to hold the controls: put them below. */
+  #infield { position: static; }
+}
+@media (prefers-reduced-motion: reduce) { #marker { transition: none; } }
