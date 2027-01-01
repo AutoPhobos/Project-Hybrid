@@ -1,0 +1,22 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "project-hybrid"
+version = "0.1.0"
+description = "Autonomous driving for Carrera HYBRID cars over Bluetooth LE"
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = [
+    "bleak>=3.1,<4",  # Bluetooth LE; first used in phase 2
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8"]
+
+[tool.setuptools]
+packages = ["project_hybrid"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

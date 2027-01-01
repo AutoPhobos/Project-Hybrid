@@ -1,0 +1,26 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+.pytest_cache/
+
+# Virtual environments
+.venv/
+venv/
+env/
+
+# Secrets and local settings
+.env
+.env.*
+
+# Raw car logs: they can contain the car's Bluetooth address
+logs/
+*.log
+
+# Editors and Windows
+.vscode/
+.idea/
+Thumbs.db
+desktop.ini
