@@ -1,11 +1,13 @@
 """The driver: chooses the throttle while the car is driving.
 
-It gets tile changes and the time, and answers with a throttle value. It never
-steers: the car keeps its lane by itself (assist 0x22).
+It gets tile changes and the time, and answers with a throttle value and a steering
+value. The car keeps its lane by itself (assist 0x22). Steering only moves it a bit to the
+side for the racing line, see line.py.
 """
 
 from collections.abc import Callable
 
+from project_hybrid.line import LineChoice, LinePlan
 from project_hybrid.optimiser import Optimiser
 from project_hybrid.racer import Racer
 from project_hybrid.safety import Problem
@@ -53,6 +55,7 @@ class Driver:
         slowest: int,
         known_track: TrackMap | None = None,
         may_learn: bool = True,
+        line: LineChoice = LineChoice(),
     ):
         """
         slowest: no section ever gets less throttle than this.
@@ -70,6 +73,7 @@ class Driver:
         self._event = event
         self._slowest = slowest
         self._may_learn = may_learn
+        self._line = line
         self._known_track = known_track
         self._locator = Locator(known_track.as_lap().tiles) if known_track else None
         self._confirmed = True  # False: no complete lap has shown yet that the known track is right
@@ -127,6 +131,12 @@ class Driver:
         if self._learn_throttle is not None:
             return self._learn_throttle
         return self._rising_throttle(now)
+
+    def steer(self) -> int:
+        """Only while racing, and only while the place on the track is known."""
+        if not self.racer or self.racer.lost:
+            return 0
+        return self._plan.steer(self.racer.index, self.racer.progress())
 
     def running_lap(self, now: float) -> float | None:
         """Seconds since the car last crossed the line."""
@@ -219,6 +229,8 @@ class Driver:
                 if is_straight(section.tile, self._tiles):
                     section.limit = section.clean = None
             track.version = 2
+        track.use_line(self._line.key)
+        self._plan = LinePlan(track.sections, self._tiles, self._line)
         self.racer = Racer(track, self.settings, now, index)
         self._optimiser = Optimiser(track, self.settings, self._tiles, self._slowest)
         self._wrong_laps = 0

@@ -8,7 +8,7 @@ section, because the car may not report them separately.
 import json
 import math
 from collections.abc import Iterator
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 from datetime import datetime
 from pathlib import Path
 from statistics import median
@@ -128,6 +128,11 @@ class Section:
     brake_minimum: float = LOWEST_BRAKE_MARGIN  # lower than this was too late
 
 
+# What belongs to one racing line, see line.py
+LINE_FIELDS = ("speed", "limit", "clean", "too_fast", "passes", "brake_margin", "brake_minimum")
+NEW_LINE_SHARE = 0.9  # a line that was never driven starts with this share of the speeds
+
+
 @dataclass
 class TrackMap:
     sections: list[Section]
@@ -135,6 +140,8 @@ class TrackMap:
     file_name: str
     best_lap: float | None = None  # seconds
     version: int = 2  # 1: limits of straights can't be trusted, see Driver._race
+    line: str = "centre"  # the speeds and limits in the sections were found with this line
+    other_lines: dict[str, dict] = field(default_factory=dict)  # the same for the other lines
 
     @classmethod
     def from_laps(cls, a: Lap, b: Lap, learn_throttle: int) -> "TrackMap":
@@ -152,6 +159,32 @@ class TrackMap:
             for tile, duration in zip(a.tiles, durations)
         ]
         return cls(sections, learn_throttle, f"track_{datetime.now():%Y-%m-%d_%H-%M-%S}.json")
+
+    def use_line(self, line: str) -> None:
+        """Change to the speeds and limits of another racing line, and keep the ones of this."""
+        if line == self.line:
+            return
+        self.other_lines[self.line] = {
+            "best_lap": self.best_lap,
+            "sections": [{name: getattr(s, name) for name in LINE_FIELDS} for s in self.sections],
+        }
+        self.line = line
+        saved = self.other_lines.pop(line, None)
+        self.best_lap = saved["best_lap"] if saved else None
+        for index, section in enumerate(self.sections):
+            if saved:
+                for name in LINE_FIELDS:
+                    setattr(section, name, saved["sections"][index][name])
+            else:
+                slower = round((section.clean or section.speed) * NEW_LINE_SHARE)
+                section.speed = max(self.learn_throttle, min(slower, section.speed))
+                section.limit = section.clean = section.too_fast = None
+                section.passes = 0
+
+    def best_laps(self) -> dict[str, float]:
+        """Seconds per racing line."""
+        laps = {line: saved["best_lap"] for line, saved in self.other_lines.items()}
+        return {line: lap for line, lap in {**laps, self.line: self.best_lap}.items() if lap is not None}
 
     def as_lap(self) -> Lap:
         return Lap(
@@ -219,7 +252,15 @@ class TrackStore:
                         # The lower one is safer: the car brakes too early instead of too late.
                         section["length"] = min(measured, section["duration"] * data["learn_throttle"])
                 sections = [Section(**section) for section in data["sections"]]
-                track = TrackMap(sections, data["learn_throttle"], path.name, data["best_lap"], version)
+                track = TrackMap(
+                    sections,
+                    data["learn_throttle"],
+                    path.name,
+                    data["best_lap"],
+                    version,
+                    data.get("line", "centre"),
+                    data.get("other_lines", {}),
+                )
             except (ValueError, TypeError, KeyError):
                 continue  # damaged, or from another version: the track gets learned again
             yield changed, track
@@ -231,4 +272,5 @@ class TrackStore:
             section.limit = section.clean = section.too_fast = None
             section.passes = 0
         track.best_lap = None
+        track.other_lines = {}
         return track

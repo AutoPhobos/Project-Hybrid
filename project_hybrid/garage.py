@@ -5,12 +5,14 @@ that stands or lies on the track is in the way of the others.
 """
 
 import asyncio
+import contextlib
 import json
 from dataclasses import replace
 from pathlib import Path
 
 from project_hybrid import traffic
 from project_hybrid.connection import Car, find_cars
+from project_hybrid.line import LINES, MAX_LINE_STEER, MIN_LINE_STEER, LineChoice
 from project_hybrid.protocol import MAX_THROTTLE
 from project_hybrid.session import Session
 from project_hybrid.settings import DEFAULT_TRAINING, Settings, load_training
@@ -25,6 +27,7 @@ class Garage:
     def __init__(self, settings: Settings, tiles: dict[int, TileType], data_folder: Path):
         self._choice_file = data_folder / "dashboard.json"
         self.settings = replace(settings, throttle_cap=self._saved_throttle_cap(settings))
+        self.line = self._saved_line()
         self.trainings = load_training()
         self.training = DEFAULT_TRAINING
         self.simulated = False
@@ -79,8 +82,17 @@ class Garage:
         self.settings = replace(self.settings, throttle_cap=value)
         for session in self.sessions.values():
             session.controller.settings = self.settings
-        self._data_folder.mkdir(parents=True, exist_ok=True)
-        self._choice_file.write_text(json.dumps({"throttle_cap": value}), encoding="utf-8")
+        self._save_choices()
+
+    def set_line(self, name, steer) -> None:
+        """The racing line of all cars. Takes effect at the next start, and is remembered."""
+        if self.driving or self.busy:
+            return
+        with contextlib.suppress(ValueError, TypeError):
+            self.line = LineChoice(name, steer)
+            for session in self.sessions.values():
+                session.controller.line = self.line
+            self._save_choices()
 
     def track_changed(self) -> None:
         for session in self.sessions.values():
@@ -140,6 +152,10 @@ class Garage:
             "message": self.message,
             "throttle_cap": self.settings.throttle_cap,
             "throttle_cap_range": [self.settings.learn_throttle_max, MAX_THROTTLE],
+            "line": self.line.name,
+            "lines": list(LINES),
+            "line_steer": self.line.steer,
+            "line_steer_range": [MIN_LINE_STEER, MAX_LINE_STEER],
             "training": self.training,
             "trainings": list(self.trainings),
             "cars": [
@@ -156,11 +172,31 @@ class Garage:
 
     def _saved_throttle_cap(self, settings: Settings) -> int:
         """The choice from the last time, or the one from settings.toml."""
-        try:
-            value = json.loads(self._choice_file.read_text(encoding="utf-8"))["throttle_cap"]
-        except (OSError, ValueError, KeyError, TypeError):
-            return settings.throttle_cap
+        value = self._saved_choices().get("throttle_cap")
         return value if self._valid_cap(value, settings) else settings.throttle_cap
+
+    def _saved_line(self) -> LineChoice:
+        choices = self._saved_choices()
+        try:
+            return LineChoice(choices["line"], choices["line_steer"])
+        except (KeyError, ValueError, TypeError):
+            return LineChoice()
+
+    def _saved_choices(self) -> dict:
+        try:
+            choices = json.loads(self._choice_file.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return {}
+        return choices if isinstance(choices, dict) else {}
+
+    def _save_choices(self) -> None:
+        self._data_folder.mkdir(parents=True, exist_ok=True)
+        choices = {
+            "throttle_cap": self.settings.throttle_cap,
+            "line": self.line.name,
+            "line_steer": self.line.steer,
+        }
+        self._choice_file.write_text(json.dumps(choices), encoding="utf-8")
 
     def _begin(self, work) -> None:
         """Run work in the background, unless something else is still running."""
@@ -223,6 +259,7 @@ class Garage:
         taken = {session.number for session in self.sessions.values()}
         number = next(n for n in range(1, len(taken) + 2) if n not in taken)
         session = Session(self.settings, self._tiles, self._data_folder, car, number, sim_car)
+        session.controller.line = self.line
         session.controller.traffic_ceiling = lambda: self._ceiling(session)
         session.controller.on_stop = lambda: self._car_stopped(session)
         self.sessions[car.id] = session

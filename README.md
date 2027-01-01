@@ -15,6 +15,7 @@ A Windows app in Python that drives a Carrera HYBRID car by itself over Bluetoot
 - One button: connect, learn the track with slow laps, race, get faster every clean lap
 - Full throttle on straights, brakes as late as it has learned to, and remembers how fast each curve can be taken
 - Keeps going when a tile is misread: it finds its place again without a slow lap
+- Racing lines: outside before the curve, inside at the apex, and out again
 - Several cars at once, each with its own speeds, keeping their distance
 - Stop button, spacebar and automatic stops when something goes wrong
 - Live dashboard with track, lap times, battery and log
@@ -82,6 +83,30 @@ The car's maximum is 127. The app starts with a limit of 40, to be on the safe s
 **If the car is slow on the straights, look here first.** At 40 it gets less than a third of its throttle, and it can't go faster, however long it trains. When the straights have reached the limit, the log says so.
 
 The car does not jump to the new value: it still gets faster step by step. With a higher limit it will leave the track more often, and at a higher speed. Go up in steps, for example 60, then 80.
+
+## Racing line
+
+Choose **Line** at the top of the dashboard while the car stands still:
+
+| Line | What the car should do |
+|---|---|
+| centre | stay in the middle of its lane, no steering (normal) |
+| racing line | outside before the curve, inside in the middle of it (the apex), outside at the exit |
+| late apex | the same, but it gets to the inside later |
+| inside | the shortest way, close to the inside all through the curve |
+
+**Steering** sets how far it goes to the side. The yellow line on the track shows the plan.
+
+**This is an experiment.** The car does not report where it is in its lane, so the app steers without seeing the result. Lane keeping stays fully on and pulls the car back to the middle. The app adds a little steering against it. How far that moves the real car is unknown.
+
+Try it like this:
+
+1. Let the car drive some good laps with **centre** first.
+2. Choose **racing line** with steering 25 and watch the car from behind. Does it move to the outside before a curve?
+3. If you see nothing, raise the steering by 5 or 10. If it touches the edge or gets restless, lower it.
+4. Compare "Best lap with each line" below the track. Every line, and every steering value, has its own speeds and limits. Changing back loses nothing.
+
+Left and right come from the names in `config/tiles.toml`. Only names with "left" or "right" get a line. If the car goes to the wrong side in a curve, the name of that tile is wrong: correct it there.
 
 ## Train faster
 
@@ -165,6 +190,7 @@ project_hybrid/optimiser.py  raises the speed per section, learns limits and bra
 project_hybrid/driver.py     learns first, then races
 project_hybrid/session.py    one car: connection, controller and log file
 project_hybrid/garage.py     all cars: find, start together, stop together
+project_hybrid/line.py       racing lines: where in the lane, how much steering
 project_hybrid/traffic.py    keeps the cars apart
 project_hybrid/server.py     dashboard server, project_hybrid/web/ is the page
 project_hybrid/recorder.py   writes logs/, log_report.py summarises a log
@@ -189,10 +215,11 @@ Unknown:
 - how long the car keeps driving when commands stop
 - how fast it follows the throttle, and how hard it slows down without throttle (the app assumes 0.25 s and learns the rest)
 - how often it misreads tiles
+- how far a steering value moves the car in its lane while lane keeping is on, and whether a racing line makes it faster
 - the battery scale
 - the full layout of a notification
 
-The simulated car makes up its speeds, lengths and timings. It takes the worst case where the real behaviour is unknown: it reports identical neighbouring tiles as one, and it keeps driving when commands stop.
+The simulated car makes up its speeds, lengths and timings. It takes the worst case where the real behaviour is unknown: it reports identical neighbouring tiles as one, and it keeps driving when commands stop. In the simulation a racing line is not faster, because nobody knows if it is.
 
 ## Credits
 
