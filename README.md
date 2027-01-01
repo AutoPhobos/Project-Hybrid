@@ -15,44 +15,41 @@ Nothing here has been tested on a real car yet.
 | 3 | Learn mode: record the track map | built, simulation only |
 | 4 | Race mode: fast on straights, slow before curves | built, simulation only |
 | 5 | Optimiser: faster every clean lap, remembers limits | built, simulation only |
-| 6 | Dashboard | not started |
+| 6 | Dashboard and one-button start | built, simulation only |
 
-## Setup on Windows
+## Start
 
-You need Python 3.12 or newer. Run these in PowerShell, in the project folder:
+Double-click `start.bat`. The first time, it sets everything up and offers to install Python if it is missing. Then the dashboard opens in your browser.
 
-```powershell
-py --version
-py -m venv .venv
-.venv\Scripts\python -m pip install -e ".[dev]"
-```
+Try **Simulation** first: choose it at the top and press **Start**. It learns the track, races, and soon leaves the track on purpose, because that is how it finds the limit. Press Start again to continue.
 
-The last command also installs [bleak](https://github.com/hbldh/bleak), the Bluetooth library.
+## The first drive with the real car
 
-## Try it
+1. Close the Carrera app and switch the car on. Only one Bluetooth connection is possible at a time.
+2. Clear the floor around the track and put the car on it, pointing in the driving direction.
+3. Choose **Real car** and press **Start**. Keep a hand on the spacebar, which stops the car.
+4. **Test the stop button and the spacebar in the first lap.**
+5. Find out what happens without commands: while the car drives slowly in its learning laps, switch Bluetooth off in Windows. Be ready to catch the car. Nobody knows yet whether it stops by itself.
 
-Run the tests:
+What happens after Start:
 
-```powershell
-.venv\Scripts\python -m pytest
-```
+1. The car drives slowly until it finds start/finish.
+2. It learns the track until two laps match.
+3. It races and gets a little faster every clean lap.
+4. When it leaves the track, the app stops it and remembers to be slower there. Put the car back and press Start.
 
-Drive two laps with the simulated car:
+Press Stop before you lift the car off. Otherwise the app thinks it left the track. "Reset speeds and limits" below the track undoes that.
 
-```powershell
-.venv\Scripts\python -m project_hybrid.sim_demo
-```
+The car also stops when you close the dashboard, reload the page, press Ctrl+C or close the black window.
 
-Start the app, which opens the dashboard in your browser:
+## Settings
 
-```powershell
-.venv\Scripts\python -m project_hybrid
-```
+`config/settings.toml` holds the throttle cap, the learning speed, the timeouts and the step sizes. If the car is too fast or too slow in the first laps, change `learn_throttle`.
 
 ## Check the tile codes
 
 1. Close the Carrera app, switch the car on and put it on the track.
-2. In the dashboard, press Connect. Then push the car slowly around the track by hand, one lap or more.
+2. In the dashboard, press Connect and listen. Then push the car slowly around the track by hand, one lap or more.
 3. Press Disconnect and print the summary of the log:
 
 ```powershell
@@ -60,6 +57,18 @@ Start the app, which opens the dashboard in your browser:
 ```
 
 4. Compare the tile order with your track. Correct the name and kind in `config/tiles.toml` and set `confirmed = true` for every code you have checked.
+
+## Tests
+
+Run `start.bat` once, then in PowerShell, in the project folder:
+
+```powershell
+.venv\Scripts\python -m pip install -e ".[dev]"
+```
+
+```powershell
+.venv\Scripts\python -m pytest
+```
 
 ## Layout
 
