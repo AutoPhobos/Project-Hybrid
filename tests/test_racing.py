@@ -3,6 +3,7 @@ import random
 import pytest
 
 from project_hybrid.racer import Racer
+from project_hybrid.safety import Watchdog
 from project_hybrid.settings import Settings
 from project_hybrid.simcar import DEMO_TRACK, LEFT, STRAIGHT, SimCar
 from project_hybrid.trackmap import Lap, TrackMap
@@ -323,3 +324,17 @@ def test_number_of_pieces_is_learned(tmp_path):
     sections[3].pieces = 5  # a wrong estimate
     sim.run(40)
     assert [section.pieces for section in sections] == [1, 2, 2, 3, 1]
+
+
+def test_no_tile_since_the_start_is_not_leaving_the_track():
+    """It may stand beside the track. Then there is nothing to learn from it."""
+    watchdog = Watchdog(Settings(), 0.0)
+    for step in range(61):
+        watchdog.on_telemetry(None, step * 0.05)
+    assert watchdog.problem(3.0) is None
+    watchdog.on_telemetry(None, 3.1)
+    problem = watchdog.problem(3.1)
+    assert "after the start" in problem.text and not problem.left_track
+    watchdog.on_telemetry(1, 3.2)
+    watchdog.on_telemetry(None, 6.3)
+    assert watchdog.problem(6.3).left_track

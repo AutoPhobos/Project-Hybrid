@@ -20,6 +20,7 @@ from project_hybrid.settings import DEFAULT_TRAINING, Settings, load_training
 from project_hybrid.simcar import REAL_TRACK, SimCar
 from project_hybrid.steering_test import SteeringTest, load_steering, save_steering
 from project_hybrid.tiles import TileType
+from project_hybrid.trackmap import TrackMap
 
 # Simulated cars: top speed in m/s, and where on the track they start (share of the lap).
 SIMULATED_CARS = ((1.27, 0.0), (1.17, 0.35), (1.37, 0.7))
@@ -336,8 +337,7 @@ class Garage:
         self._go(
             sessions,
             lambda session: self._battle_orders(battle, steering, sessions, session),
-            # The speeds are only "racing" speeds on a racing line.
-            shown_line=LineChoice("racing line") if self.line.name == DEFAULT_LINE else self.line,
+            lines={session: self._trained_line(session, track) for session, track in zip(sessions, tracks)},
             first_steer=lambda session: steering[session.car.id].steer * (-1 if session is sessions[0] else 1),
         )
 
@@ -352,7 +352,7 @@ class Garage:
         await session.get_ready()
         self.message = None
         test = SteeringTest(self._turns(track.sections), session.controller.event)
-        self._go([session], lambda session: test.orders(session.controller.driver.racer), LineChoice())
+        self._go([session], lambda session: test.orders(session.controller.driver.racer), {session: self.line})
 
         def stopped():
             if test.result:
@@ -364,7 +364,28 @@ class Garage:
 
         session.controller.on_stop = stopped
 
-    def _go(self, sessions: list[Session], orders, shown_line: LineChoice, first_steer=lambda session: 0) -> None:
+    def _trained_line(self, session: Session, track: TrackMap) -> LineChoice:
+        """The line of the dashboard, or the fastest one that this car has really driven.
+
+        The speeds of a line that was never tried are only a guess, and a battle is no place for that.
+        """
+        laps = track.best_laps()
+        if not laps or self.line.key in laps:
+            return self.line
+        for key in sorted(laps, key=laps.get):
+            try:
+                line = LineChoice.from_key(key)
+            except ValueError:
+                continue
+            session.controller.event(
+                f"{self._name(session)} has no complete lap with {self.line.key} yet, so it drives {key}"
+            )
+            return line
+        return self.line
+
+    def _go(
+        self, sessions: list[Session], orders, lines: dict[Session, LineChoice], first_steer=lambda session: 0
+    ) -> None:
         """Start cars that follow orders instead of practising."""
         try:
             for session in sessions:
@@ -372,7 +393,9 @@ class Garage:
                 controller.training = self.trainings[self.training]
                 controller.orders = lambda session=session: orders(session)
                 controller.on_stop = lambda session=session: self._car_stopped(session)
-                controller.shown_line = shown_line
+                controller.line = line = lines[session]
+                # Cars that always stay in the middle would look like trains, so they drive a line anyway.
+                controller.shown_line = LineChoice("racing line") if line.name == DEFAULT_LINE else line
                 controller.learns_from_mistakes = False
                 controller.start(alone=False, steer=first_steer(session))
         except Exception as error:
@@ -384,6 +407,8 @@ class Garage:
         positions = {s.number: s.controller.position(s.number) for s in sessions}
         orders = battle.orders(session.number, positions, session.controller.now())
         mine = steering[session.car.id]
+        if orders.place is None:
+            return orders  # the same steering as in the training, because the speeds belong to it
         return replace(orders, strength=mine.steer, assist=mine.assist)
 
     def _turns(self, sections) -> list[int]:
@@ -417,6 +442,7 @@ class Garage:
     def _drive_normally(self, session: Session) -> None:
         session.controller.orders = lambda: traffic.Orders(ceiling=self._ceiling(session))
         session.controller.on_stop = lambda: self._car_stopped(session)
+        session.controller.line = self.line
         session.controller.shown_line = None
         session.controller.learns_from_mistakes = True
 

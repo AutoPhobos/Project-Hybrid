@@ -28,6 +28,9 @@ MAX_SPIN = 0.55
 # With the strongest level, 40 hardly moved the real car, so the values are high.
 STEER_TO_THE_EDGE = {0x22: 150, 0x42: 75, 0x52: 30, 0x62: 5}
 EDGE = 0.06  # m from the middle; further out and the car leaves the track
+# At the side of the track, the car leaves it at a lower speed. Steering 80 (about 3 cm) went wrong
+# on the real car at 55 to 70, while it took the same curves at 90 in the middle. A rough fit.
+SIDE_LOSS = 1.4  # share of the speed, at the edge (for smaller places: times place squared)
 SIDEWAYS_TIME = 0.15  # s; how slowly the car moves across the lane
 TIME_STEP = 0.005  # s; the simulation advances in steps of this size
 
@@ -179,13 +182,14 @@ class SimCar:
         self.distance += self.speed * TIME_STEP / (1 - self.track[before].turn * self.place * EDGE / RADIUS)
         if self.piece_number != before:
             self.pieces += 1
-        # The place across the lane does NOT change how fast a curve can be driven here. So the
-        # simulation can show that a line gets steered, but not that it is faster.
+        # A place at the side is never better here. So the simulation can show that a line gets
+        # steered, but not that it is faster.
         steer = (self._steer_byte + 128) % 256 - 128
         wanted = steer / STEER_TO_THE_EDGE.get(self._assist, 5)
         if self.speed > 0.05:
             self.place += (wanted - self.place) * TIME_STEP / SIDEWAYS_TIME
-        if abs(self.speed) > self.piece.max_speed or abs(self.place) > 1 or slides:
+        highest = self.piece.max_speed * max(0.3, 1 - SIDE_LOSS * self.place**2)
+        if abs(self.speed) > highest or abs(self.place) > 1 or slides:
             self.off_track = True
             self.speed = 0.0
 

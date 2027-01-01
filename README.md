@@ -79,20 +79,22 @@ It stops by itself when the car sends no data for 1 second, reads no track tile 
 
 ## Battle
 
-Two cars start side by side, chase each other and overtake. **Only tested in the simulation so far.**
+Two cars start side by side, chase each other and overtake. On the real track they have overtaken each other, but also left the track often. The changes against that are **only tested in the simulation so far**.
 
 1. **Training:** let each car drive alone for some minutes, until it has got faster.
-2. Choose **Battle** at the top. Put one car alone on the track and press **Steering test** next to its name. It takes one to two minutes. Do the same with the other car. You need this only once per car.
+2. Choose **Battle** at the top. Put one car alone on the track and press **Steering test** next to its name. It takes two to three minutes. Do the same with the other car. You need this only once per car.
 3. Tick both cars and choose the number of laps. Put them side by side, just before start/finish: the lower number on the left.
 4. Press Start. The lights go out, both cars roll to the line, and then the race begins.
 
 **How they overtake.** The car behind comes closer. Just before a long curve, it goes to the inside, and the other car keeps to the outside. The inside is the shorter way, so it gets past. Then both go back to the racing line.
 
+- While the cars are side by side, they take curves with 45 at most. At the side of the track a car holds much less speed than in the middle: our car left the track there at 55 to 70.
+- A car only drives a line that it has completed laps with. If you choose another one, it takes its fastest line, and the log says so. So let each car train the line first that you want to see in the battle.
 - The car in front drives a bit slower, so that there is always something to see. In the last lap nobody waits any more. For a race without waiting, set `battle_ease = 0` in `config/settings.toml`.
 - If one car has learned higher speeds, it holds back, except in the last lap.
 - In a battle the cars use 95 % of their learned speeds, and learn nothing. Whoever leaves the track loses, both cars stop, and the next battle is 5 % slower until you restart the app.
 
-**What the steering test does.** Two cars only fit next to each other if each one keeps to its side. But a car does not report where it is across the track. So it drives one lap steering to the right and one to the left. On the inside of a curve the way is shorter, and that shows how many centimetres it has moved. The app raises the steering until it is about 3 cm, and tries a weaker lane keeping if needed.
+**What the steering test does.** Two cars only fit next to each other if each one keeps to its side. But a car does not report where it is across the track. So it drives one lap steering to the right and one to the left. On the inside of a curve the way is shorter, and that shows how many centimetres it has moved. The app raises the steering until it is about 2.5 cm, and tries a weaker lane keeping if needed.
 
 ## Top throttle
 

@@ -39,6 +39,7 @@ ALMOST_THROUGH = 0.85  # only before this share of a section, the piece count is
 # After a start, the car drives the first lap gently: it was put on the track by hand, and the
 # tyres, the battery or the track may not be like the last time.
 WARM_UP_PACE = 0.7  # share of the learned speeds at first, and then more in every section
+SIDE_TOLERANCE = 1.15  # the measured speed jumps around a bit
 NEXT_FROM = 0.6  # from this share of a section on, a strange tile is taken for the next section
 
 
@@ -60,6 +61,8 @@ class Racer:
         self._settings = settings
         self._entered = now
         self.history: list[tuple[int, float]] = []  # passed sections, and how far the car drove in them
+        self.curves: frozenset[int] = frozenset()  # the sections that are curves, set by the driver
+        self._curve_speed: float | None = None  # not faster than this in curves
         self.practise = True  # False in a battle: nothing is learned or tried out
         self._distance = 0.0  # measured, since the car entered the section
         self._shift = 0.0  # correction of the distance, from counting the pieces
@@ -236,10 +239,16 @@ class Racer:
     # ---- Throttle ----
 
     def throttle(
-        self, now: float, ceiling: float | None = None, pace: float = 1.0, practise: bool = True
+        self,
+        now: float,
+        ceiling: float | None = None,
+        pace: float = 1.0,
+        practise: bool = True,
+        curve_speed: float | None = None,
     ) -> int:
         """Changes gradually, so the wheels don't spin. For the other values see traffic.Orders."""
         self.practise = practise
+        self._curve_speed = curve_speed
         if practise:  # the cars in a battle have to start with the same pace
             pace *= self.warm_up_pace
         target = self.track.learn_throttle if self.lost else self._target_speed(pace)
@@ -265,20 +274,33 @@ class Racer:
         # While practising, the speed is one step higher than what has worked.
         return section.speed if self.practise else min(section.clean or section.speed, section.speed)
 
+    def too_fast_for_the_side(self) -> bool:
+        """In a curve, and still faster than this car may be at the side of the track."""
+        if self._curve_speed is None or self.index not in self.curves:
+            return False
+        return self._speed > self._curve_speed * SIDE_TOLERANCE
+
+    def _pace_in(self, index: int, pace: float) -> float:
+        speed = self._speed_in(self.track.sections[index]) * pace
+        if self._curve_speed is not None and index in self.curves:
+            speed = min(speed, self._curve_speed)
+        return speed
+
     def _target_speed(self, pace: float) -> float:
         """As fast as this section allows, but slow enough for all that come after it."""
         sections = self.track.sections
-        speed = self._speed_in(self.section) * pace
+        speed = self._pace_in(self.index, pace)
         # For a small difference in speed the braking distance is tiny, so a longer one alone would
         # hardly change anything. That is why the reserve for the reaction grows, too.
         reaction = REACTION_SECONDS * self.section.brake_margin * self._speed
         distance = self.section.length - self._distance - self._shift - reaction
         before = self.section
         for step in range(1, len(sections)):
-            following = sections[(self.index + step) % len(sections)]
+            index = (self.index + step) % len(sections)
+            following = sections[index]
             braking = self._settings.braking / before.brake_margin
             # How fast the car can be here, to be slow enough there after this distance.
-            entry = self._speed_in(following) * pace
+            entry = self._pace_in(index, pace)
             speed = min(speed, math.sqrt(entry**2 + 2 * braking * max(0.0, distance)))
             distance += following.length
             before = following

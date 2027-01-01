@@ -60,6 +60,12 @@ class LineChoice:
         if type(self.steer) is not int or not MIN_LINE_STEER <= self.steer <= MAX_LINE_STEER:
             raise ValueError(f"steer must be from {MIN_LINE_STEER} to {MAX_LINE_STEER}")
 
+    @classmethod
+    def from_key(cls, key: str) -> "LineChoice":
+        """The opposite of key. ValueError if it is not valid."""
+        name, _, steer = key.partition(", steering ")
+        return cls(name, int(steer) if steer else DEFAULT_LINE_STEER)
+
     @property
     def key(self) -> str:
         """Speeds and limits are stored for each of these, because they depend on the line."""

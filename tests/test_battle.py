@@ -14,7 +14,7 @@ from project_hybrid.settings import Settings
 from project_hybrid.simcar import EDGE, START, STEER_TO_THE_EDGE, STRAIGHT, Piece
 from project_hybrid.steering_test import SideSteering, load_steering, save_steering
 from project_hybrid.tiles import load_tiles
-from project_hybrid.traffic import Position
+from project_hybrid.traffic import SIDE_SPEED, Position
 
 CAR_LENGTH, CAR_WIDTH = 0.10, 0.045  # m, roughly
 RIGHT = Piece(0x04, 0.36, 0.75, turn=1)
@@ -307,7 +307,7 @@ def test_attack_goes_to_the_inside_before_a_long_curve():
     assert first.pace < second.pace  # gives way
     plan.orders(5, 5.2)
     assert plan.battle.overtakes == 0  # not clear yet
-    plan.orders(5.5, 6.2)
+    plan.orders(5.5, 6.5)
     assert (plan.battle.phase, plan.battle.overtakes) == ("chase", 1)
     assert plan.events[-1] == "Car 2 has overtaken car 1"
 
@@ -406,3 +406,76 @@ def test_line_of_the_dashboard_stays_for_the_speeds(arena):
     controller = arena.cars[0].controller
     assert controller.line == LineChoice()  # speeds
     assert controller.shown_line.name == "racing line"  # way through the curves
+
+
+def test_slow_in_curves_while_side_by_side(arena):
+    """Our real car left the track at the side with 55 to 70, but not with 45."""
+    for session in arena.cars:  # as after a long training
+        track = session.store.last_used()
+        for section in track.sections:
+            section.speed = section.clean = 62
+        session.store.save(track)
+    fastest = {"side": 0, "line": 0}
+    look = arena._look
+
+    def measure(*cars):
+        look(*cars)
+        for car in cars:
+            if car.piece.turn:
+                where = "side" if abs(car.place) > 0.45 else "line"
+                fastest[where] = max(fastest[where], car.speed * 100)
+
+    arena._look = measure
+    arena.telemetry()
+    asyncio.run(arena.garage._start_battle())
+    arena.run(200)
+    assert arena.garage.battle.overtakes >= 2
+    assert fastest["side"] < SIDE_SPEED * 1.25
+    assert fastest["line"] > SIDE_SPEED * 1.25
+
+
+@pytest.mark.parametrize("pieces", [2.2, 5.2, 12.2])
+def test_start_anywhere_on_the_track(arena, pieces):
+    arena.telemetry()
+    for session in arena.cars:
+        car = session.sim_car
+
+        def put_beside(place, car=car):
+            car.put_back()
+            car.distance, car.place = pieces * 0.36, place
+
+        car.put_beside = put_beside
+    asyncio.run(arena.garage._start_battle())
+    arena.run(200)
+    assert "after 6 laps" in arena.garage.battle.result
+    assert arena.garage.battle.overtakes >= 2
+
+
+def test_battle_uses_a_line_that_the_car_has_really_driven(arena):
+    arena.telemetry()
+    arena.garage.set_line("late apex", 40)
+    asyncio.run(arena.garage._start_battle())
+    controller = arena.cars[0].controller
+    assert controller.line == LineChoice()
+    assert any("no complete lap with late apex" in event for event in controller.events)
+    arena.garage.stop("stop button")
+    arena.garage._drive_normally(arena.cars[0])
+    assert controller.line == LineChoice("late apex", 40)
+
+
+def test_cars_stay_on_their_sides_if_the_race_ends_side_by_side():
+    plan = Plan(laps=1)
+    plan.orders(0.2, 0.1)
+    assert plan.battle.phase == "overtake"
+    first, second = [orders for orders in (plan.orders(6, 5.9), plan.orders(12, 11.9), plan.orders(14.1, 14))][-1]
+    assert plan.battle.phase == "finished"
+    assert {first.place, second.place} == {-1, 1}
+
+
+def test_same_steering_on_the_line_as_in_the_training(arena):
+    arena.telemetry()
+    asyncio.run(arena.garage._start_battle())
+    arena.garage.battle.phase = "chase"
+    session = arena.cars[0]
+    orders = session.controller.orders()
+    assert (orders.place, orders.strength, orders.assist) == (None, None, ASSIST_HIGH)

@@ -19,7 +19,7 @@ import random
 from collections.abc import Callable
 from dataclasses import dataclass
 
-from project_hybrid.traffic import PIECE, Orders, Position, follow
+from project_hybrid.traffic import PIECE, SIDE_SPEED, Orders, Position, follow
 
 LAST_LAP = 1  # in so many laps at the end, nobody waits for the other car any more
 
@@ -33,7 +33,7 @@ REST_FROM, REST_TO = 3.0, 12.0  # pieces between two attacks, different every ti
 # Overtake
 CURVE_FROM, CURVE_TO = 0.8, 2.4  # an attack starts so many pieces before the curve
 SETTLE_SECONDS = 0.7  # both cars need this to get to their sides
-CLEAR = 0.6  # so far in front, a car may go back to the racing line
+CLEAR = 0.9  # so far in front, a car may go back to the racing line. The gap is only an estimate
 SIDE_PACE = 0.92  # next to another car, neither of them is on its best line
 GIVE_WAY = 0.1  # the car that is overtaken is this much slower ...
 GIVE_WAY_MORE = 0.03  # ... and with every piece of track a bit more
@@ -84,6 +84,7 @@ class Battle:
         self._random = choice or random.Random()
         self._front = self._random.choice(numbers)
         self._rest = REST_FROM
+        self._beside = False  # the cars are on their sides, or were when the race ended
         # Attacks begin before curves of at least two pieces, if the track has any.
         long = any(turn and turn == turns[i - 1] for i, turn in enumerate(turns))
         self._long_curve = 2 if long else 1
@@ -161,10 +162,11 @@ class Battle:
 
     def _order(self) -> tuple[_Racer, _Racer]:
         a, b = self._cars.values()
-        return (a, b) if a.total >= b.total else (b, a)
+        return (a, b) if (a.total or 0) >= (b.total or 0) else (b, a)
 
     def _begin(self, phase: str, now: float) -> None:
         self.phase = phase
+        self._beside = phase == "overtake"
         self._since = now
         self._since_place = self._order()[0].total
 
@@ -209,23 +211,29 @@ class Battle:
             self._begin("chase", now)
 
     def _place(self, number: int) -> float | None:
-        return self._sides[number] if self.phase in ("start", "overtake") else None
+        front, rear = self._order()
+        # The race can end while they are side by side. Then they must not both go to the middle.
+        beside = self.phase == "finished" and self._beside and front.total - rear.total < CLEAR
+        return self._sides[number] if beside or self.phase in ("start", "overtake") else None
 
     def _drive(self, number: int, now: float) -> Orders:
         front, rear = self._order()
         gap = front.total - rear.total
         other = self._positions[rear.number if number == front.number else front.number]
         behind = number == rear.number
-        ceiling, pace = None, self._pace
+        ceiling, pace, curve_speed = None, self._pace, None
         # A car that has learned higher speeds would just drive away.
         equal = min(1.0, other.learned / self._positions[number].learned)
         final = front.total >= (self.laps - LAST_LAP) * self._lap
 
         if self.phase == "overtake":
             pace *= SIDE_PACE
+            curve_speed = SIDE_SPEED * self._pace  # a bit less than in the steering test
             if number != self._front:
                 driven = max(0.0, front.total - self._since_place)
-                pace *= max(SLOWEST, equal * (1 - GIVE_WAY - GIVE_WAY_MORE * driven))
+                give_way = 1 - GIVE_WAY - GIVE_WAY_MORE * driven
+                pace *= max(SLOWEST, equal * give_way)
+                curve_speed *= max(SLOWEST, give_way)
             settled = now - self._since > SETTLE_SECONDS or self._leader is None
             if behind and not settled:
                 ceiling = self._follow(gap, other)
@@ -238,7 +246,9 @@ class Battle:
             ceiling = min(ceiling or self._slow, self._slow)
         if behind and other.standing and gap < 3:
             ceiling = 0
-        return Orders(ceiling, pace, False, place=self._place(number), stop=self._stop(now))
+        return Orders(
+            ceiling, pace, curve_speed, False, place=self._place(number), stop=self._stop(now)
+        )
 
     def _follow(self, gap: float, ahead: Position) -> float:
         return max(follow(gap * PIECE, FOLLOW_GAP * PIECE, ahead.speed, self._braking), self._slow * 0.5)

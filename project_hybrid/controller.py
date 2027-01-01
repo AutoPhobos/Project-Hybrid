@@ -30,9 +30,6 @@ MISSING_SECONDS = 0.5
 # With so many tiles in a lap that don't fit, the dashboard shows the live map instead of the saved one.
 MAX_ODD_TILES = 3
 
-# In a battle, the racing line uses this share of the steering that moves the car to the side.
-LINE_SHARE = 0.6
-
 
 class Controller:
     """The car only moves between start() and stop(). At any other time it gets stop commands."""
@@ -59,6 +56,7 @@ class Controller:
         self.stop_reason: str | None = None
         self.stopped_off_track = False
         self.left_at: str | None = None  # where and how fast the car last left the track
+        self._assist = protocol.ASSIST_HIGH  # of the last command
         self._last_throttle = 0  # when the car last reported a tile
         self.events = deque(maxlen=50)  # newest last
         self.recent_tiles = deque(maxlen=12)  # newest last
@@ -115,6 +113,7 @@ class Controller:
         self._live.restart()
         self.stopped_off_track = False
         self.left_at = None
+        self._assist = protocol.ASSIST_HIGH
         self._watchdog = Watchdog(self.settings, now)
         self.driving = True
         self.steer = steer
@@ -196,6 +195,7 @@ class Controller:
                     self._left_track()
                 return protocol.stop_command()
             orders = self.orders()
+            assist = orders.assist
             if orders.stop:
                 self.stop(orders.stop)
                 return protocol.stop_command()
@@ -207,14 +207,19 @@ class Controller:
             if orders.strength is None:
                 self.steer = limit_change(self.steer, round(self.place * self.line.steer))
             else:
-                if orders.place is None:
-                    self.place *= LINE_SHARE
+                if self.driver.racer and self.driver.racer.too_fast_for_the_side():
+                    self.place = 0.0  # first slower, then to the side
                 wanted_steer = round(self.place * orders.strength)
+                # A higher value means weaker lane keeping. First steer less, then weaken it, or
+                # the old steering would push the car off.
+                if orders.assist > self._assist and abs(self.steer) > abs(wanted_steer):
+                    assist = self._assist
                 self.steer = limit_change(self.steer, wanted_steer, protocol.MAX_STEER)
             flags = protocol.TRACK_MODE | protocol.HEADLIGHTS
             if self.throttle == 0:
                 flags |= protocol.BRAKE_LIGHT
-            return protocol.build_command(self.throttle, self.steer, orders.assist, flags)
+            self._assist = assist
+            return protocol.build_command(self.throttle, self.steer, assist, flags)
         except Exception as error:
             self.stop(f"error in the driver: {error!r}")
             return protocol.stop_command()
