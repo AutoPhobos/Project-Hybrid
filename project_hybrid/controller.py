@@ -50,6 +50,7 @@ class Controller:
         self.training = Training()
         self.line = LineChoice()
         self.shown_line: LineChoice | None = None  # see Driver
+        self.hotlap = False  # see Driver
         self.driving = False
         self.driver: Driver | None = None  # stays after a stop, so the dashboard can show the result
         self.throttle = 0  # what the last command contained
@@ -115,6 +116,7 @@ class Controller:
             line=self.line,
             shown_line=self.shown_line,
             on_grid=on_grid,
+            hotlap=self.hotlap,
         )
         self._track_changed = False
         self._live.restart()
@@ -126,7 +128,7 @@ class Controller:
         self.driving = True
         self.steer = steer
         self.event("Started")
-        if self.line != LineChoice():
+        if self.line != LineChoice() and not self.hotlap:
             self.event(f"Line: {self.line.key}")
 
     def stop(self, reason: str) -> None:
@@ -216,7 +218,7 @@ class Controller:
             if self._on_line or self.steer * self.place < 0:
                 self._at_side = False
             if orders.strength is None:
-                self.steer = limit_change(self.steer, round(self.place * self.line.steer))
+                self.steer = limit_change(self.steer, round(self.place * self.driver.line_steer))
             else:
                 # First slower, then to the side. But once it is there, it stays there: the measured
                 # speed jumps around, and the steering must not do the same.
@@ -289,6 +291,7 @@ class Controller:
             "recent_tiles": list(self.recent_tiles),
             "lap_times": driver.lap_times if driver else [],
             "running_lap": driver.running_lap(self._clock()) if driver and self.driving else None,
+            "hotlap": driver.hotlap.snapshot() if driver and driver.hotlap else None,
             "track": self._track(),
             "map": self._map(),
             "events": list(self.events),
@@ -338,6 +341,8 @@ class Controller:
             return None
         racer = driver.racer
         plan = LinePlan(driver.track.sections, self.tiles, self.shown_line or self.line)
+        if driver.hotlap:
+            plan = driver.plan
         return {
             "best_lap": driver.track.best_lap,
             "best_laps": driver.track.best_laps(),

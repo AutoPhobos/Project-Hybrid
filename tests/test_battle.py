@@ -199,7 +199,7 @@ def test_stop_during_the_countdown(tmp_path, monkeypatch):
     arena.learn(80)
     monkeypatch.setattr(garage_module, "COUNTDOWN", 3)
     garage = arena.garage
-    garage.set_battle(True, 5)
+    garage.set_mode("battle", 5)
 
     async def start_and_stop():
         garage.begin_start()
@@ -216,12 +216,12 @@ def test_stop_during_the_countdown(tmp_path, monkeypatch):
 def test_choice_is_remembered(tmp_path):
     garage = Garage(Settings(), load_tiles(), tmp_path)
     assert garage.battle_laps == 10
-    garage.set_battle(True, 20)
-    for chosen, laps in ((True, 0), (True, 51), (True, "5"), (1, 5), (None, None)):
-        garage.set_battle(chosen, laps)
-    assert (garage.battle_chosen, garage.battle_laps) == (True, 20)
+    garage.set_mode("battle", 20)
+    for chosen, laps in (("battle", 0), ("battle", 51), ("battle", "5"), (1, 5), ("x", 5), (None, None), ([], 5)):
+        garage.set_mode(chosen, laps)
+    assert (garage.mode, garage.battle_laps) == ("battle", 20)
     again = Garage(Settings(), load_tiles(), tmp_path)
-    assert (again.battle_chosen, again.battle_laps) == (False, 20)  # the app always begins with training
+    assert (again.mode, again.battle_laps) == ("training", 20)  # the app always begins with training
 
 
 # ---- The plan ----

@@ -18,6 +18,7 @@
     <fieldset id="mode">
       <legend class="hidden">What to do</legend>
       <label title="Every car learns the track and gets faster."><input type="radio" name="mode" value="training" checked> Training</label>
+      <label title="One car alone tries a different line in every curve, and keeps what is faster."><input type="radio" name="mode" value="hotlap"> Hotlap</label>
       <label title="Two cars start side by side, chase each other and overtake."><input type="radio" name="mode" value="battle"> Battle</label>
     </fieldset>
     <label id="laps-label">Laps <input type="number" id="battle-laps" min="1" step="1"></label>
@@ -25,7 +26,7 @@
     <label title="The car never gets more than this. It works its way up lap by lap.">
       Top throttle <input type="range" id="cap" step="1"> <output id="cap-value"></output>
     </label>
-    <span class="together">
+    <span class="together" id="line-choice">
     <label title="Where the car should drive in its lane. Every line has its own speeds.">Line <select id="line"></select></label>
     <label id="line-steer-label" title="How far the car steers to the side for the line. Start low: the car can't report where it is in the lane.">
       Steering <input type="range" id="line-steer" step="5"> <output id="line-steer-value"></output>
@@ -63,6 +64,7 @@
         <p id="no-cars">Start looks for your car. With several cars, find them first and tick the ones that should drive.</p>
         <ul id="cars"></ul>
         <p id="grid-hint">Before the first battle, every car needs a steering test. It takes two to three minutes, with only this car on the track. For the battle, put both cars side by side just before start/finish: <span id="grid"></span>.</p>
+        <p id="hotlap-hint">A hotlap needs one car, alone on a track that it has already trained on. Every curve gets its own line: the car changes one thing after the other and keeps what is faster. It will leave the track now and then.</p>
         <button id="find" class="quiet">Find cars</button>
       </section>
       <section>

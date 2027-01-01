@@ -66,20 +66,39 @@ class Optimiser:
             before.brake_margin = max(before.brake_margin * BRAKE_LATER, before.brake_minimum)
         self._share(section)
 
+    def found_limit(self, index: int) -> bool:
+        """This section does not get faster any more, except in tiny steps."""
+        section = self.track.sections[index]
+        return section.limit is not None or section.speed >= self._settings.throttle_cap
+
+    def new_limit(self, index: int, share: float) -> bool:
+        """Try more speed than before, because something else has changed here. False: not possible."""
+        section = self.track.sections[index]
+        limit = min(self._settings.throttle_cap, round(section.speed * (1 + share)))
+        if limit <= section.speed:
+            return False
+        section.limit = limit
+        section.too_fast = None
+        section.passes = 0
+        return True
+
     def straights_at_cap(self) -> bool:
         cap = self._settings.throttle_cap
         return all(s.speed >= cap for s in self.track.sections if is_straight(s.tile, self._tiles))
 
-    def left_track(self, index: int, progress: float, pace: float = 1.0, early: bool = False) -> list[str]:
+    def left_track(
+        self, index: int, progress: float, pace: float = 1.0, early: bool = False, undone: bool = False
+    ) -> list[str]:
         """The car left the track. Returns what has changed.
 
         index, progress: its last known place.
         pace: the share of the learned speeds that it was driving with.
         early: it had not even driven half a lap since the start.
+        undone: what was too much is known and has been changed already.
         """
         self.track.exits += 1
         self._pace = pace
-        changes = self._blame(index, progress)
+        changes = [] if undone else self._blame(index, progress)
         if self.track.exits >= (MANY_EXITS_EARLY if early else MANY_EXITS):
             for section in self.track.sections:
                 section.speed = max(self._slowest, round(section.speed * SLOWER_EVERYWHERE))

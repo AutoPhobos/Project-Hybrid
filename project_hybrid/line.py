@@ -82,25 +82,33 @@ class LinePlan:
 
     def place(self, index: int, progress: float) -> float:
         """Where the car should be across the lane. progress: 0 to 1 in this section."""
-        if self._shape is None:
-            return 0.0
         turn = self._turns[index]
         start, end = self._border(index - 1), self._border(index)
         if turn:
-            inside = turn * self._shape.apex
-            points = [(0, start), (self._shape.apex_from, inside), (self._shape.apex_to, inside), (1, end)]
+            shape, amount = self._curve(index)
+            inside = turn * shape.apex * amount
+            points = [(0, start), (shape.apex_from, inside), (shape.apex_to, inside), (1, end)]
         else:
             points = [(0, start), (BACK_IN_MIDDLE, 0), (GO_WIDE_FROM, 0), (WIDE_FROM, end), (1, end)]
         return _between(points, progress)
 
+    def _curve(self, index: int) -> tuple[LineShape, float]:
+        """The line in this curve, and how much of it: 0 is the middle, 1 all of it."""
+        return self._shape or LINES["racing line"], 1.0 if self._shape else 0.0
+
     def _border(self, index: int) -> float:
         """The place where a section ends and the next one begins."""
-        turn, following = self._turns[index], self._turns[(index + 1) % len(self._turns)]
-        if turn and turn == following:
-            return turn * self._shape.apex  # one long curve: stay inside
+        after = (index + 1) % len(self._turns)
+        turn, following = self._turns[index], self._turns[after]
         if following:
-            return following * self._shape.entry
-        return turn * self._shape.exit
+            shape, amount = self._curve(after)
+            if turn == following:
+                return turn * shape.apex * amount  # one long curve: stay inside
+            return following * shape.entry * amount
+        if not turn:
+            return 0.0
+        shape, amount = self._curve(index)
+        return turn * shape.exit * amount
 
 
 def _between(points: list[tuple[float, float]], position: float) -> float:

@@ -77,6 +77,26 @@ It stops by itself when the car sends no data for 1 second, reads no track tile 
 - A section in which a car was held up does not count as practice. Cars train best alone.
 - Click the name of a car to see its laps, log and speeds.
 
+## Hotlap
+
+One car alone tries to find the fastest way around your track. In training, the whole track is driven with one line. In a hotlap, **every curve gets its own line**. This is **only tested in the simulation so far**.
+
+1. Let the car train first, until it does not get much faster any more. The hotlap begins with the line and the speeds of its best lap.
+2. Take all other cars off the track and tick only this one.
+3. Choose **Hotlap** at the top and press Start. Let it drive for some minutes.
+4. When it leaves the track, put it back and press Start. It goes on where it ended.
+
+What it does, curve by curve:
+
+- It tries one change: more or less corner cutting, an earlier or later apex, a wider or tighter entry or exit. The first time, it drives there a bit slower.
+- It measures the time from the section before the curve to the one behind it, for three laps. What is slower goes back.
+- What is not slower has to prove that it holds more speed. If it does, it stays. If the car flies off, it goes back to the line and the speed that worked before, and never tries this line there again.
+- Meanwhile the speeds in all other sections get faster as in training.
+
+The dashboard shows what it is trying, and the yellow line shows the line in every curve. "Best lap with each line" below the track compares it with your training laps. Training and battles keep their own speeds and lines, so you can't lose anything.
+
+Don't expect wonders: while it is trying something, a lap is often slower than the best one. In the simulation, after a training with the racing line, the best lap after 10 minutes was 1 to 1.5 % faster than with 10 more minutes of training. After a training with the centre line it was about the same. And the car left the track about 7 times instead of 3 or 4. The simulation does not know how your real car behaves on a different line, so there it may be more or less.
+
 ## Battle
 
 Two cars start side by side, chase each other and overtake. On the real track they have overtaken each other up to seven times in one battle, but they slowed down a lot for it, attacked from far away, and sometimes left the track. The changes against that are **only tested in the simulation so far**.
@@ -214,6 +234,7 @@ project_hybrid/sim_demo.py   two laps in the simulation
 project_hybrid/connection.py Bluetooth link, simulated link, 45 ms command stream
 project_hybrid/controller.py decides what the car gets
 project_hybrid/safety.py     the watchdog: when must the car stop
+project_hybrid/hotlap.py     the hotlap: tries a different line in every curve, and keeps what is better
 project_hybrid/battle.py     the battle: who attacks when and where, who has won
 project_hybrid/steering_test.py  how much steering moves a car to the side
 project_hybrid/trackmap.py   laps, sections, the learned track as a file in tracks/

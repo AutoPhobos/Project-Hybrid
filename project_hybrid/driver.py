@@ -6,7 +6,9 @@ side for the racing line, see line.py.
 """
 
 from collections.abc import Callable
+from contextlib import nullcontext
 
+from project_hybrid.hotlap import MOST_STEER, Hotlap, HotlapPlan, start_hotlap
 from project_hybrid.line import LineChoice, LinePlan
 from project_hybrid.optimiser import Optimiser
 from project_hybrid.racer import Racer
@@ -16,6 +18,7 @@ from project_hybrid.tiles import TileType, is_straight
 from project_hybrid.traffic import Orders
 from project_hybrid.trackmap import (
     FIRST_BRAKE_MARGIN,
+    HOTLAP,
     LOWEST_BRAKE_MARGIN,
     START_TILE,
     Lap,
@@ -41,6 +44,8 @@ LEARN_ALONE = (
     "off the track. They can use its map afterwards."
 )
 
+TRAIN_FIRST = "This is not the track that the car has learned. Choose Training and let it drive some laps first"
+
 # If the car stands still after the start, the throttle rises by 1 every RISE_SECONDS.
 ROLL_SHARE = 0.9  # so much of the slowest learned speed, while the car does not know its place yet
 RISE_DELAY = 2.0
@@ -63,6 +68,7 @@ class Driver:
         line: LineChoice = LineChoice(),
         shown_line: LineChoice | None = None,
         on_grid: bool = False,
+        hotlap: bool = False,
     ):
         """
         slowest: no section ever gets less throttle than this.
@@ -70,6 +76,7 @@ class Driver:
         may_learn: False if other cars are on the track.
         shown_line: drive this line, but with the speeds of the other one.
         on_grid: the car starts at start/finish, so two tiles are enough to know where it is.
+        hotlap: try out a different line in every curve, see hotlap.py. Needs a known_track.
         """
         self.settings = settings
         self.mode = "finding its place" if known_track else "looking for start/finish"
@@ -87,6 +94,9 @@ class Driver:
         self._known_track = known_track
         self._locator = Locator(known_track.sections) if known_track else None
         self._on_grid = on_grid
+        self._wants_hotlap = hotlap
+        self.hotlap: Hotlap | None = None  # as soon as the car races
+        self.plan: LinePlan | None = None
         self._first_tiles: list[int] = []
         self._confirmed = True  # False: no complete lap has shown yet that the known track is right
         self._started = now
@@ -150,8 +160,14 @@ class Driver:
                 self._learn(lap, now)
 
     def _race_on(self, tile: int, now: float) -> None:
+        before = self.racer.index
         passed = self.racer.on_tile(tile, now)
-        if passed is not None:
+        if self.hotlap:
+            if passed is not None:
+                self.hotlap.passed(passed, self.track.sections[passed].seconds)
+            elif self.racer.index != before:
+                self.hotlap.missed()
+        elif passed is not None:
             self._optimiser.passed(passed)
         if self.racer.lost and not self._confirmed and self.racer.practise:
             self._recorder.discard()  # a part of this lap was fast, so its times are useless
@@ -177,7 +193,12 @@ class Driver:
         """Where in its lane the car should be, -1 left to 1 right. 0 if it does not know where it is."""
         if not self.racer or self.racer.lost:
             return 0.0
-        return self._plan.place(self.racer.index, self.racer.progress())
+        return self.plan.place(self.racer.index, self.racer.progress())
+
+    @property
+    def line_steer(self) -> int:
+        """The steering for a place at the edge of the lane."""
+        return MOST_STEER if self.hotlap else self._line.steer
 
     def running_lap(self, now: float) -> float | None:
         """Seconds since the car last crossed the line."""
@@ -186,6 +207,10 @@ class Driver:
     def save(self) -> None:
         """Speeds change during the lap, so the last ones are not in the file yet."""
         if self.racer:
+            self._save()
+
+    def _save(self) -> None:
+        with self.hotlap.only_proved() if self.hotlap else nullcontext():
             self._store.save(self.track)
 
     def reset_speeds(self) -> None:
@@ -197,6 +222,8 @@ class Driver:
             section.length = section.duration * self.track.learn_throttle
             section.seconds = section.duration
         self._set_first_speeds(self.track)
+        if self.track.line == HOTLAP:  # the next one begins again with the best line of the training
+            self.track.recipes, self.track.best_lap = [], None
         self._store.save(self.track)
 
     def problem(self, now: float) -> Problem | None:
@@ -228,7 +255,8 @@ class Driver:
             pace = min(1.0, self.racer.battle_speed() / self.racer.section.speed)
         index, progress = self.racer.index, self.racer.progress_seen()
         early = len(self.racer.history) < len(self.track.sections) / 2
-        for change in self._optimiser.left_track(index, progress, pace, early):
+        undone = self.hotlap is not None and self.hotlap.left_track(index)
+        for change in self._optimiser.left_track(index, progress, pace, early, undone):
             self._event(change)
         self._store.save(self.track)
 
@@ -293,8 +321,12 @@ class Driver:
         self._event(f"{text}. Race mode starts")
         self.mode = "racing"
         self.track = track
-        track.use_line(self._line.key)
-        self._plan = LinePlan(track.sections, self._tiles, self._shown_line)
+        if self._wants_hotlap:
+            self._event(f"Hotlap: begins {start_hotlap(track)}")
+            self.plan = HotlapPlan(track, self._tiles)
+        else:
+            track.use_line(self._line.key)
+            self.plan = LinePlan(track.sections, self._tiles, self._shown_line)
         self.racer = Racer(track, self.settings, now, index, warm_up)
         self.racer.curves = frozenset(
             i
@@ -302,6 +334,8 @@ class Driver:
             if section.tile != START_TILE and not is_straight(section.tile, self._tiles)
         )
         self._optimiser = Optimiser(track, self.settings, self._tiles, self._slowest)
+        if self._wants_hotlap:
+            self.hotlap = Hotlap(track, self._tiles, self._optimiser, self._event)
         self._wrong_laps = 0
         self._last_misread = set()
         self._confirmed = True
@@ -332,7 +366,7 @@ class Driver:
                 self._cap_hint_given = True
                 self._event(f"The straights are at the top throttle of {self.settings.throttle_cap}. "
                             "Move the slider up if you want more")
-            self._store.save(self.track)
+            self._save()
             return
         self._wrong_laps += 1
         self._event("This lap did not fit the map")
@@ -354,8 +388,10 @@ class Driver:
 
     def _learn_again(self, text: str) -> None:
         self._event(text)
-        if not self._may_learn:
+        if self._wants_hotlap:
+            self.finished = TRAIN_FIRST
+        elif not self._may_learn:
             self.finished = LEARN_ALONE
         self.mode = "learning" if self._recorder.lap_started else "looking for start/finish"
-        self.track = self.racer = self._locator = None
+        self.track = self.racer = self._locator = self.hotlap = None
         self._laps = []
