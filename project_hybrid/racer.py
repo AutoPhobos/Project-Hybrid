@@ -21,6 +21,7 @@ class Racer:
         self.track = track
         self.index = 0  # the section the car is in
         self.lost = False  # the tiles do not fit the map: slow until the next start/finish
+        self.last_seen = now  # when the car last reported a tile
         self._settings = settings
         self._entered = now
         self._speed_at_entry = self.section.speed

@@ -15,5 +15,10 @@ learn_throttle_max = 30     # if the car does not move, the throttle rises up to
 race_straight_extra = 6     # the first race lap: this much more throttle on straights
 brake_share = 0.4           # slow down for a curve in the last 40 % of the section before it
 
+# ---- Getting faster ----
+straight_step = 2           # more throttle per clean lap on straights
+curve_step = 1              # more throttle per clean lap in curves
+step_back = 3               # after leaving the track: this much less there, for good
+
 # ---- Dashboard ----
 port = 8000

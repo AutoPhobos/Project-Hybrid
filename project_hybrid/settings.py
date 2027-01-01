@@ -22,6 +22,9 @@ class Settings:
     learn_throttle_max: int = 30
     race_straight_extra: int = 6
     brake_share: float = 0.4
+    straight_step: int = 2
+    curve_step: int = 1
+    step_back: int = 3
     port: int = 8000
 
     def __post_init__(self):
