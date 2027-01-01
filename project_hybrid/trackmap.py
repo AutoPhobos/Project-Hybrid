@@ -73,6 +73,9 @@ class Section:
     tile: int
     duration: float  # seconds at learn_throttle
     pieces: int  # ESTIMATE of how many identical pieces this is, from the timing
+    speed: int  # throttle for this section in race mode
+    measured_duration: float  # seconds it took the last time ...
+    measured_throttle: int  # ... and the throttle it was driven with
 
 
 @dataclass
@@ -86,7 +89,14 @@ class TrackMap:
         durations = [(x + y) / 2 for x, y in zip(a.durations, b.durations)]
         one_piece = durations[0]  # the start/finish piece is the ruler: there is only one
         sections = [
-            Section(tile, round(duration, 3), max(1, round(duration / one_piece)))
+            Section(
+                tile=tile,
+                duration=round(duration, 3),
+                pieces=max(1, round(duration / one_piece)),
+                speed=learn_throttle,
+                measured_duration=round(duration, 3),
+                measured_throttle=learn_throttle,
+            )
             for tile, duration in zip(a.tiles, durations)
         ]
         return cls(sections, learn_throttle, f"track_{datetime.now():%Y-%m-%d_%H-%M-%S}.json")

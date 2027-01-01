@@ -50,7 +50,7 @@ class Controller:
         if not self.has_telemetry:
             raise RuntimeError("the car is connected but sends no data")
         now = self._clock()
-        self.driver = Driver(self.settings, self.store, now, self.event)
+        self.driver = Driver(self.settings, self.tiles, self.store, now, self.event)
         self._watchdog = Watchdog(self.settings, now)
         self.driving = True
         self.event("Started")
@@ -66,7 +66,7 @@ class Controller:
             return protocol.stop_command()
         try:
             now = self._clock()
-            problem = self._watchdog.problem(now)
+            problem = self._watchdog.problem(now) or self.driver.problem(now)
             if problem:
                 self.stop(problem)
                 return protocol.stop_command()
@@ -123,6 +123,6 @@ class Controller:
         if not self.driver or not self.driver.track:
             return None
         return [
-            {"tile": describe_tile(s.tile, self.tiles), "duration": s.duration, "pieces": s.pieces}
+            {"tile": describe_tile(s.tile, self.tiles), "duration": s.duration, "pieces": s.pieces, "speed": s.speed}
             for s in self.driver.track.sections
         ]

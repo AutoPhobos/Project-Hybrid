@@ -11,5 +11,9 @@ stop_frames = 10            # how many stop commands go out before disconnecting
 learn_throttle = 20         # slow and constant
 learn_throttle_max = 30     # if the car does not move, the throttle rises up to this
 
+# ---- Racing ----
+race_straight_extra = 6     # the first race lap: this much more throttle on straights
+brake_share = 0.4           # slow down for a curve in the last 40 % of the section before it
+
 # ---- Dashboard ----
 port = 8000
