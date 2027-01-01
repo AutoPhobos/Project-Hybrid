@@ -2,7 +2,7 @@ const $ = (id) => document.getElementById(id);
 const socket = new WebSocket(`ws://${location.host}/ws`);
 const send = (action) => socket.send(JSON.stringify({ action, simulated: $('simulated').checked }));
 
-for (const action of ['connect', 'disconnect', 'stop']) $(action).onclick = () => send(action);
+for (const action of ['start', 'connect', 'disconnect', 'stop']) $(action).onclick = () => send(action);
 addEventListener('keydown', (event) => {
   if (event.code !== 'Space') return;
   event.preventDefault();   // otherwise space also clicks the focused button

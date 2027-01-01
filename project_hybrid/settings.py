@@ -16,7 +16,10 @@ class Settings:
     throttle_cap: int = 40
     no_telemetry_seconds: float = 1.0
     no_tile_seconds: float = 3.0
+    stuck_seconds: float = 10.0
     stop_frames: int = 10
+    learn_throttle: int = 20
+    learn_throttle_max: int = 30
     port: int = 8000
 
     def __post_init__(self):
@@ -27,6 +30,8 @@ class Settings:
                 raise ValueError(f"{field.name} must be a positive number, not {value!r}")
         if self.throttle_cap > MAX_THROTTLE:
             raise ValueError(f"throttle_cap must be at most {MAX_THROTTLE}")
+        if not self.learn_throttle <= self.learn_throttle_max <= self.throttle_cap:
+            raise ValueError("learn_throttle <= learn_throttle_max <= throttle_cap must be true")
 
 
 def load_settings(path: Path = DEFAULT_PATH) -> Settings:

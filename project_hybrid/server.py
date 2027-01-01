@@ -33,6 +33,8 @@ def create_app(session: Session, port: int) -> FastAPI:
         match message.get("action"):
             case "stop":
                 session.stop("stop button")
+            case "start":
+                session.begin_start(simulated)
             case "connect":
                 session.begin_connect(simulated)
             case "disconnect":

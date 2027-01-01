@@ -4,7 +4,12 @@
 throttle_cap = 40           # the car never gets more throttle than this (1 to 127)
 no_telemetry_seconds = 1.0  # stop when the car has sent nothing for this long
 no_tile_seconds = 3.0       # stop when no track tile was read for this long while driving
+stuck_seconds = 10.0        # stop when the same tile was read for this long while driving
 stop_frames = 10            # how many stop commands go out before disconnecting
+
+# ---- Learning laps ----
+learn_throttle = 20         # slow and constant
+learn_throttle_max = 30     # if the car does not move, the throttle rises up to this
 
 # ---- Dashboard ----
 port = 8000

@@ -19,6 +19,9 @@ env/
 logs/
 *.log
 
+# Learned tracks
+tracks/
+
 # Editors and Windows
 .vscode/
 .idea/
