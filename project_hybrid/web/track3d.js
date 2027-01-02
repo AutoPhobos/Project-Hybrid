@@ -101,11 +101,6 @@ function makeMaterials() {
     for (let i = 0; i < 2600; i++) { const v = 50 + random() * 70; c.fillStyle = `rgba(${v},${v},${v},.4)`; c.fillRect(random() * w, random() * h, 1 + random(), 1 + random()); }
   });
   const bump = asphalt.clone(); bump.colorSpace = THREE.NoColorSpace;
-  const shade = picture(128, 4, (c, w, h) => {
-    const g = c.createLinearGradient(0, 0, w, 0);
-    for (const [at, alpha] of [[0, 0], [0.3, 0.42], [0.7, 0.42], [1, 0]]) g.addColorStop(at, `rgba(0,0,0,${alpha})`);
-    c.fillStyle = g; c.fillRect(0, 0, w, h);
-  });
   const worn = picture(128, 256, (c, w, h) => {   // two dark tyre marks
     const image = c.createImageData(w, h);
     for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
@@ -124,14 +119,12 @@ function makeMaterials() {
   }, false);
   const flat = { transparent: true, depthWrite: false };
   return {
-    shade: new THREE.MeshBasicMaterial({ map: shade, ...flat, ...layer(1) }),
     road: new THREE.MeshStandardMaterial({ map: asphalt, bumpMap: bump, bumpScale: 0.35, roughness: 0.86, side: THREE.DoubleSide }),
-    plastic: new THREE.MeshStandardMaterial({ color: '#2b2e32', roughness: 0.62, side: THREE.DoubleSide }),
-    kerb: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.58, side: THREE.DoubleSide }),
+    kerb: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85, side: THREE.DoubleSide }),
     paint: new THREE.MeshStandardMaterial({ color: '#dfe1e2', roughness: 0.6, ...layer(2) }),
     worn: new THREE.MeshStandardMaterial({ map: worn, roughness: 0.55, ...flat, ...layer(3) }),
     plan: new THREE.MeshBasicMaterial({ map: dash, ...flat, ...layer(4) }),
-    joint: new THREE.MeshBasicMaterial({ color: '#0c0d0e' }),
+    joint: new THREE.MeshStandardMaterial({ color: '#1b1d1f', roughness: 0.8 }),
     chequer: new THREE.MeshStandardMaterial({ map: chequer, roughness: 0.6, ...layer(5) }),
     arrow: new THREE.MeshStandardMaterial({ map: arrow, roughness: 0.6, ...flat, ...layer(5) }),
     black: new THREE.MeshStandardMaterial({ color: '#17191c', roughness: 0.45, metalness: 0.4 }),
@@ -157,10 +150,8 @@ export class Track {
     if (!map) return;
     const { way, materials: m } = this, planned = lines?.some((line) => line.some((place) => place !== 0));
     const offsets = way.poses.map((pose) => (planned ? this.#planned(lines, pose) : 0));
-    this.#add(strip(way, [[-1.45, 0.004, 0], [1.45, 0.004, 1]]), m.shade, { order: 1 });
-    this.#add(strip(way, [[-HALF, TOP, 0], [HALF, TOP, 1]], 1.5), m.road);
+    this.#add(strip(way, [[-EDGE, 0, 0], [-EDGE, TOP, 0], [EDGE, TOP, 1.25], [EDGE, 0, 1.25]], 1.5), m.road);
     for (const side of [-1, 1]) {
-      this.#add(strip(way, [[side * HALF, TOP], [side * (EDGE - 0.012), TOP], [side * EDGE, TOP - 0.012], [side * EDGE, 0]]), m.plastic, { shadow: true });
       this.#add(strip(way, [[side * 0.655, TOP + 0.002], [side * 0.69, TOP + 0.002]]), m.paint);
     }
     this.#add(kerbs(way), m.kerb, { shadow: true });
@@ -192,8 +183,8 @@ export class Track {
     return mesh;
   }
 
-  #across({ x, z, angle }) {   // the gap between two pieces
-    const joint = this.#add(new THREE.BoxGeometry(0.016, 0.004, EDGE * 2), this.materials.joint);
+  #across({ x, z, angle }) {   // the seam between two pieces
+    const joint = this.#add(new THREE.BoxGeometry(0.01, 0.003, EDGE * 2), this.materials.joint);
     joint.position.set(x, TOP + 0.002, z); joint.rotation.y = -angle;
   }
 

@@ -1,11 +1,11 @@
-// The 3D view: light, floor, cameras, and the cars on the track. It only shows what the app reports.
+// The 3D view: light, cameras, and the cars on the track. It only shows what the app reports.
 import * as THREE from './vendor/three.js';
-import { Track, TOP, LANE, picture, grain } from './track3d.js';
+import { Track, TOP, LANE } from './track3d.js';
+import { Scenery, makeSky, GROUND, HAZE, BAYS, BAY, PADDOCK } from './scenery.js';
 import { loadCar } from './car3d.js';
 
 const DELAY = 160;       // ms; the cars are shown this much late, so that they move smoothly between two reports
 const JUMP = 6;          // units; further than this between two reports: put the car there at once
-const HAZE = '#a9aeb3';
 const clamp = (x, low, high) => Math.min(high, Math.max(low, x)), mix = (a, b, t) => a + (b - a) * t;
 const ease = (t) => t * t * (3 - 2 * t), between = (angle) => Math.atan2(Math.sin(angle), Math.cos(angle));
 
@@ -30,39 +30,35 @@ export async function createScene(canvas, { onPick, onView, onLost }) {
 
   const scene = new THREE.Scene();
   scene.background = new THREE.Color(HAZE); scene.fog = new THREE.Fog(HAZE, 30, 80);
-  const light = new THREE.PMREMGenerator(renderer).fromScene(new THREE.RoomEnvironment(), 0.03).texture;
-  scene.environment = light; scene.environmentIntensity = 0.42;
-  const sun = new THREE.DirectionalLight('#fff4e6', 2.5);
+  const sky = makeSky(), mirror = new THREE.PMREMGenerator(renderer), studioLight = mirror.fromScene(new THREE.RoomEnvironment(), 0.03).texture;
+  scene.environment = mirror.fromScene(sky.surroundings, 0.01).texture; scene.environmentIntensity = 0.8;
+  const sun = new THREE.DirectionalLight('#fff0dc', 3.1);
   sun.castShadow = true; sun.shadow.radius = 3; sun.shadow.bias = -0.0006; sun.shadow.normalBias = 0.03; sun.shadow.mapSize.setScalar(QUALITY[0][1]);
-  const tiles = picture(2048, 2048, (c, w, h) => {   // large floor tiles, 60 cm each
-    grain(c, w, h, 'rgb(122,126,130)', 7, 46);
-    c.fillStyle = '#63676b'; for (const at of [0, w / 2]) { c.fillRect(at, 0, 7, h); c.fillRect(0, at, w, 7); }
-    c.fillStyle = 'rgba(255,255,255,.16)'; for (const at of [7, w / 2 + 7]) { c.fillRect(at, 0, 2, h); c.fillRect(0, at, w, 2); }
-  });
-  tiles.repeat.set(50, 50);
-  const floor = new THREE.Mesh(new THREE.PlaneGeometry(600, 600), new THREE.MeshStandardMaterial({ map: tiles, roughness: 0.5 }));
-  floor.rotation.x = -Math.PI / 2; floor.receiveShadow = true;
-  const track = new Track();
-  scene.add(sun, sun.target, floor, track.group);
+  const track = new Track(), scenery = new Scenery();
+  scene.add(sun, sun.target, sky.dome, scenery.group, track.group);
 
+  const cars = new Map();   // by id
   // ---- The place that the cameras look at ----
   const EMPTY = { left: -6, right: 6, back: -3, front: 3 };
   let box = EMPTY, outline = [], posts = [], paths = [];
   const centre = new THREE.Vector3();
+  // A tall track is seen from the side, because the picture is wide.
+  const turned = () => (box.front - box.back > (box.right - box.left) * 1.15 ? Math.PI / 2 : 0);
   function measure() {
     box = track.way?.box() ?? EMPTY;
-    const [w, d] = [box.right - box.left, box.front - box.back], reach = Math.hypot(w, d) / 2 + 3;
+    const [w, d] = [box.right - box.left, box.front - box.back], reach = Math.hypot(w, d) / 2 + 4.5;
     outline = track.way ? track.way.poses.filter((_, i) => i % 6 === 0).flatMap(({ s }) => [track.way.at(s, -1), track.way.at(s, 1)]) : [{ x: box.left, z: box.back }, { x: box.right, z: box.front }];
     centre.set((box.left + box.right) / 2, 0, (box.back + box.front) / 2);
     sun.target.position.copy(centre); sun.position.set(centre.x - reach * 0.75, reach * 1.35, centre.z + reach * 0.85);
     Object.assign(sun.shadow.camera, { left: -reach, right: reach, top: reach, bottom: -reach, near: 0.5, far: reach * 4 });
     sun.shadow.camera.updateProjectionMatrix();
     Object.assign(scene.fog, { near: Math.max(30, reach * 4), far: Math.max(80, reach * 10) });
+    scenery.build(track.way, box, VIEWS.overview.az + turned());
+    for (const car of cars.values()) car.parked = false;   // the car park has moved, too
     posts = track.way ? trackside(track.way) : [[centre.x, 0.8, box.front + 3]];
   }
 
   // ---- The cars ----
-  const cars = new Map();   // by id
   let parked = 0;
   function addCar({ id, number, colour }) {
     const car = { ...makeCar(number, colour), id, number, colour, reports: [], s: null, lane: 0, x: 0, z: 0, angle: 0 };
@@ -70,8 +66,8 @@ export async function createScene(canvas, { onPick, onView, onLost }) {
     return car;
   }
   function park(car, place) {   // next to the track: the app has not seen it on the track yet
-    Object.assign(car, { s: null, x: centre.x + (place - (parked - 1) / 2) * 1.5, z: box.front + 1.1, angle: -0.5 });
-    car.group.position.set(car.x, 0.004, car.z); car.group.rotation.y = -car.angle;
+    Object.assign(car, { s: null, x: centre.x + (place + Math.max(0, Math.floor((BAYS - parked) / 2)) - (BAYS - 1) / 2) * BAY, z: box.front + PADDOCK, angle: -1.05 });
+    car.group.position.set(car.x, GROUND + 0.006, car.z); car.group.rotation.y = -car.angle;
   }
   // list: [{id, number, colour, place: {index, progress} or null, lane}], ten times a second
   function setCars(list, now = performance.now()) {
@@ -120,10 +116,8 @@ export async function createScene(canvas, { onPick, onView, onLost }) {
   const calmed = { az: view.az, el: view.el, zoom: 1, pan: new THREE.Vector3(), centre: new THREE.Vector3() };
   const goal = { eye: new THREE.Vector3(), at: new THREE.Vector3(), fov: 30 }, seen = { eye: new THREE.Vector3(0, 8, 12), at: new THREE.Vector3(), fov: 30 };
   const around = (at, az, el, far) => goal.eye.set(at.x + far * Math.cos(el) * Math.sin(az), at.y + far * Math.sin(el), at.z + far * Math.cos(el) * Math.cos(az));
-  // A tall track is seen from the side, because the picture is wide.
-  const turned = () => (box.front - box.back > (box.right - box.left) * 1.15 ? Math.PI / 2 : 0);
   function distance(az, el) {   // so far away that the whole track is in the picture, and the cars next to it
-    const half = Math.tan(goal.fov * Math.PI / 360), wide = half * camera.aspect * 0.93, high = half * 0.95, waiting = parked ? [-1, 1].map((side) => ({ x: centre.x + side * parked * 0.75, z: box.front + 1.5 })) : [];
+    const half = Math.tan(goal.fov * Math.PI / 360), wide = half * camera.aspect * 0.93, high = half * 0.95, waiting = parked ? [-1, 1].map((side) => ({ x: centre.x + side * (parked + 1) * BAY / 2, z: box.front + PADDOCK + 0.5 })) : [];
     let far = 6;
     for (const { x, z } of [...outline, ...waiting]) {
       const [dx, dz] = [x - centre.x, z - centre.z], right = dx * Math.cos(az) - dz * Math.sin(az), flat = dx * Math.sin(az) + dz * Math.cos(az);
@@ -214,7 +208,8 @@ export async function createScene(canvas, { onPick, onView, onLost }) {
   canvas.addEventListener('wheel', (event) => { event.preventDefault(); zoom(Math.exp(-clamp(event.deltaY * (event.deltaMode ? 30 : 1), -240, 240) * 0.0016)); }, { passive: false });
 
   // ---- Drawing. Nothing is drawn while nothing moves. ----
-  let frame = 0, last = 0, level = 0, frames = 0, spent = 0;
+  let frame = 0, last = 0, level = 0, frames = 0, spent = 0, worst = 0;
+  document.addEventListener('visibilitychange', () => { last = 0; });   // a hidden page draws nothing, but is not slow
   function wake() { if (!frame) frame = requestAnimationFrame(draw); }
   function size() {
     const [width, height] = [canvas.clientWidth || 800, canvas.clientHeight || 400];
@@ -222,15 +217,14 @@ export async function createScene(canvas, { onPick, onView, onLost }) {
     camera.aspect = width / height; wake();
   }
   function judge(ms) {
-    if (ms > 1000) return;
-    frames++; spent += ms;
-    if (frames < (spent > 900 ? 3 : 24)) return;
-    const mean = spent / frames;
-    frames = spent = 0;
+    frames++; spent += ms; worst = Math.max(worst, ms);
+    if (frames < (spent - worst > 600 ? 3 : 24)) return;
+    const mean = (spent - worst) / (frames - 1);   // one slow picture alone does not count
+    frames = spent = worst = 0;
     if (mean < 30 || level === QUALITY.length - 1) return;
     level = Math.min(QUALITY.length - 1, level + (mean > 120 ? 2 : 1));
     sun.shadow.mapSize.setScalar(QUALITY[level][1]); sun.shadow.normalBias = 0.03 * Math.min(4, 4096 / QUALITY[level][1]);
-    sun.shadow.map?.dispose(); sun.shadow.map = null; size();
+    sun.shadow.map?.dispose(); sun.shadow.map = null; scenery.setDetail(level < 3); size();
   }
   function draw(now) {
     frame = 0;
@@ -243,13 +237,13 @@ export async function createScene(canvas, { onPick, onView, onLost }) {
 
   // ---- A picture of one car for the list ----
   const studio = new THREE.Scene(), lens = new THREE.PerspectiveCamera(14, 2, 0.1, 30), lamp = new THREE.DirectionalLight('#ffffff', 2);
-  studio.environment = light; lamp.position.set(1, 3, 2.5); studio.add(lamp);
+  studio.environment = studioLight; lamp.position.set(1, 3, 2.5); studio.add(lamp);
   lens.position.set(1.66, 0.66, 1.66); lens.lookAt(0.01, 0.14, 0);
   function portrait(number, colour) {
     const car = makeCar(number, colour);
-    studio.add(car.group); renderer.setPixelRatio(2); renderer.setSize(240, 120, false); renderer.render(studio, lens);
+    renderer.shadowMap.autoUpdate = false; studio.add(car.group); renderer.setPixelRatio(2); renderer.setSize(240, 120, false); renderer.render(studio, lens);
     const url = canvas.toDataURL('image/png');
-    studio.remove(car.group); car.dispose(); size(); look(0); renderer.render(scene, camera);
+    renderer.shadowMap.autoUpdate = true; studio.remove(car.group); car.dispose(); size(); look(0); renderer.render(scene, camera);
     return url;
   }
 
