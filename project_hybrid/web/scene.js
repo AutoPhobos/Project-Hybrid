@@ -81,8 +81,9 @@ export async function createScene(canvas, { onPick, onView, onLost }) {
       let s = way.place(item.place.index, item.place.progress);
       if (last && way.closed) s += Math.round((last.s - s) / way.length) * way.length;   // count on over start/finish
       if (last && Math.abs(s - last.s) > JUMP) car.reports = [], car.s = null;
-      if (!last || s !== last.s || item.lane !== last.lane) wake();
-      car.reports.push({ time: now, s, lane: item.lane * LANE });
+      const lane = track.shown(item.lane, item.place) * LANE;
+      if (!last || s !== last.s || lane !== last.lane) wake();
+      car.reports.push({ time: now, s, lane });
       if (car.reports.length > 12) car.reports.shift();
     }
     const waiting = [...cars.values()].filter((car) => !car.reports.length);
