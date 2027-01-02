@@ -22,7 +22,7 @@ dev = ["pytest>=8", "httpx2"]
 packages = ["project_hybrid"]
 
 [tool.setuptools.package-data]
-project_hybrid = ["web/*"]
+project_hybrid = ["web/**/*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

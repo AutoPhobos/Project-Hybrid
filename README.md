@@ -4,9 +4,9 @@ A Windows app in Python that drives a Carrera HYBRID car by itself over Bluetoot
 
 > Hobby project, not connected to Carrera or Stadlbauer Marketing + Vertrieb GmbH. "Carrera" and "HYBRID" are their trademarks.
 
-![The dashboard with a simulated car on the layout of our real track](docs/dashboard.png)
+![The dashboard: the track in 3D, with two simulated cars in a battle](docs/dashboard.png)
 
-*The dashboard, driving three simulated cars.*
+*A battle between two simulated cars, on the layout of our real track.*
 
 ## Status
 
@@ -18,7 +18,7 @@ A Windows app in Python that drives a Carrera HYBRID car by itself over Bluetoot
 - Racing lines: outside before the curve, inside at the apex, and out again
 - Several cars at once, each with its own speeds, keeping their distance
 - Stop button, spacebar and automatic stops when something goes wrong
-- Live dashboard with track, lap times, battery and log
+- Live dashboard with the track in 3D, five cameras, lap times, battery and log
 - Simulated car, so you can try it all without hardware
 
 ## Download
@@ -59,7 +59,7 @@ What happens after Start:
 4. When it leaves the track, the app stops it and remembers why: the curve was too fast, or the car braked too late. A straight is never made slower because of the curve behind it. Put the car back and press Start.
 5. If it flies off again and again without completing a lap, the whole track gets 20 % slower each time, not only the curve where it happened. It gets faster again as soon as it completes laps.
 
-Press Stop before you lift the car off. Otherwise the app thinks it left the track. "Reset speeds and limits" below the track undoes that.
+Press Stop before you lift the car off. Otherwise the app thinks it left the track. "Reset speeds and limits" below the table of sections undoes that.
 
 The car also stops when you close the dashboard, reload the page or press Ctrl+C. Closing the black window should stop it too, but that is not tested yet.
 
@@ -93,7 +93,7 @@ What it does, curve by curve:
 - What is not slower has to prove that it holds more speed. If it does, it stays. If the car flies off, it goes back to the line and the speed that worked before, and never tries this line there again.
 - Meanwhile the speeds in all other sections get faster as in training.
 
-The dashboard shows what it is trying, and the yellow line shows the line in every curve. "Best lap with each line" below the track compares it with your training laps. Training and battles keep their own speeds and lines, so you can't lose anything.
+The dashboard shows what it is trying, and the yellow line shows the line in every curve. "Best lap with each line" below the table of sections compares it with your training laps. Training and battles keep their own speeds and lines, so you can't lose anything.
 
 Don't expect wonders: while it is trying something, a lap is often slower than the best one. In the simulation, after a training with the racing line, the best lap after 10 minutes was 1 to 1.5 % faster than with 10 more minutes of training. After a training with the centre line it was about the same. And the car left the track about 7 times instead of 3 or 4. The simulation does not know how your real car behaves on a different line, so there it may be more or less.
 
@@ -126,7 +126,7 @@ Good to know:
 
 ## Top throttle
 
-The car's maximum is 127. The app starts with a limit of 40, to be on the safe side. Change it with **Top throttle** at the top of the dashboard while the car stands still. The app remembers it.
+The car's maximum is 127. The app starts with a limit of 40, to be on the safe side. Change it with **Top throttle** under Settings while the car stands still. The app remembers it.
 
 **If the car is slow on the straights, look here first.** At 40 it gets less than a third of its throttle, and it can't go faster, however long it trains. When the straights have reached the limit, the log says so.
 
@@ -134,7 +134,7 @@ The car does not jump to the new value: it still gets faster step by step. With 
 
 ## Racing line
 
-Choose **Line** at the top of the dashboard while the car stands still:
+Choose **Line** under Settings while the car stands still:
 
 | Line | What the car should do |
 |---|---|
@@ -152,13 +152,13 @@ Try it like this:
 1. Let the car drive some good laps with **centre** first.
 2. Choose **racing line** with steering 25 and watch the car from behind. Does it move to the outside before a curve?
 3. If you see nothing, raise the steering by 5 or 10. If it touches the edge or gets restless, lower it.
-4. Compare "Best lap with each line" below the track. Every line, and every steering value, has its own speeds and limits. Changing back loses nothing.
+4. Compare "Best lap with each line" below the table of sections. Every line, and every steering value, has its own speeds and limits. Changing back loses nothing.
 
 Left and right come from the names in `config/tiles.toml`. Only names with "left" or "right" get a line. If the car goes to the wrong side in a curve, the name of that tile is wrong: correct it there.
 
 ## Train faster
 
-Choose the training mode at the top of the dashboard:
+Choose **Learning** under Settings:
 
 | Mode | Learning laps | Steps per clean pass |
 |---|---|---|
@@ -191,6 +191,7 @@ More tips:
 | It is slow on straights | Raise **Top throttle**, see above |
 | The log often says "tiles that did not fit" | Clean the track and the car's sensor underneath. The app copes with single ones |
 | It never finishes learning | Look at the log: a tile may be read differently in every lap |
+| The track is a flat drawing, not 3D | The browser can't use the graphics card. Switch on hardware (graphics) acceleration in its settings, or try another browser. Driving works the same |
 | "Port 8000 is in use" | The app is already running. Close the other black window |
 | Python is missing and can't be installed | Install [Python 3.13](https://www.python.org/downloads/windows/), then start `start.bat` again |
 
@@ -247,24 +248,48 @@ project_hybrid/line.py       racing lines: where in the lane, how much steering
 project_hybrid/layout.py     the shape of the track for the map, live from the pieces driven over
 project_hybrid/traffic.py    keeps the cars apart
 project_hybrid/server.py     dashboard server, project_hybrid/web/ is the page
+  web/app.js                 the page: Start, Stop, all lists and settings
+  web/scene.js               the 3D view: cameras, light, where the cars are
+  web/track3d.js, car3d.js   build the track and the cars for it
+  web/scenery.js             everything around the track, and the sky
+  web/drawing.js             the flat drawing, if 3D does not work
+  web/model/, web/vendor/    the car model, and three.js for the 3D view
 project_hybrid/recorder.py   writes logs/, log_report.py summarises a log
 config/settings.toml         throttle cap, safety timeouts
 config/training.toml         training modes
 config/tiles.toml            track tile codes, edit them as you confirm them
 tests/                       pytest tests
-tools/                       script that makes the reference frames from protocol.js
+tools/                       scripts that made the reference frames, the car model (with Blender) and three.js
 docs/                        the screenshot
 ```
 
-## The map
+## The track in 3D
 
-The dashboard draws the track that is really there, and it grows piece by piece while a car finds it. The white arrow on start/finish shows the driving direction.
+The dashboard shows the track that is really there, and it grows piece by piece while a car finds it. The white arrow behind start/finish shows the driving direction.
+
+| View | What you see |
+|---|---|
+| Overview | the whole track. Scroll to zoom, drag to turn |
+| Top | straight from above, as a map |
+| Follow | from behind one car |
+| Onboard | from the cockpit, over the bonnet |
+| Trackside | from cameras beside the track, always the nearest one |
+
+Click a car, or its number, to choose which one to watch. The laps, the log and the table of sections are from this car, too. **Show the planned line** under Settings hides the yellow line.
+
+**How exact is it?** The car only reports when it reads a tile. Between two tiles, the app estimates where it is from the speed. How far to the side it drives is only what the app plans: the car does not report it. So watch the real cars, not the picture. A car in the car park has not been seen on the track yet, and a car that has stopped stays where it was seen last.
+
+What is drawn:
 
 - **Live:** while the car learns or looks for its place, you see only what it has driven over since the start
 - **The track being driven:** the learned track, as soon as two laps match
 - If the saved track does not fit what the car reads, the live map comes back until the new one is learned. If you know that you have rebuilt the track, press "I changed the track" first, that is faster
 
 The normal curves (`0x03`, `0x04`) turn by 60 degrees per piece. With that, the pieces from the log of our own track close to a loop without a gap. The app has to measure other curves, from how hard the car is pushed to the side, and it needs some fast laps for that. If one looks wrong, add `angle = 30` (or what fits) to that tile in `config/tiles.toml`. How wide the road is drawn is not measured. Bridges are not shown.
+
+Everything around the road is decoration: grass, gravel, barriers, stands, trees and hills. The app places them where there is space, so they fit every track. The stands and the pit building appear when the track is complete.
+
+The car is our own model, not a copy of a real one. `tools/car_model/` shows how it was made. Everything comes with the app, so the dashboard works without internet. If the computer can't show 3D, you get a flat drawing instead. If it is slow, the picture gets simpler by itself: less sharp, and later without spectators, fences and half of the trees. Start, Stop and the spacebar don't need the 3D view.
 
 ## What is known about the car
 

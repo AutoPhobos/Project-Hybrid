@@ -2,6 +2,7 @@
 
 import asyncio
 import contextlib
+import mimetypes
 from pathlib import Path
 
 import uvicorn
@@ -13,6 +14,12 @@ from project_hybrid.garage import Garage
 HOST = "127.0.0.1"
 WEB_FOLDER = Path(__file__).parent / "web"
 UPDATE_SECONDS = 0.1
+
+# Windows lets other programs change these types, and then the browser refuses the scripts.
+mimetypes.add_type("text/javascript", ".js")
+mimetypes.add_type("text/css", ".css")
+mimetypes.add_type("application/json", ".json")
+mimetypes.add_type("image/webp", ".webp")
 
 
 class FreshFiles(StaticFiles):

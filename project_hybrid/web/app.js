@@ -1,7 +1,8 @@
 // Shows what the app reports, and sends button presses. All decisions are made in Python.
 const $ = (id) => document.getElementById(id);
 const IDLE = 'Put the car on the track and press Start.';
-const COLOURS = ['#ffc61a', '#4fb3f0', '#7ed083', '#f59bc0', '#f4f7f8', '#c3a6f0'];   // by car number
+const COLOURS = ['#f4a800', '#105cbe', '#1f8a4c', '#d9468c', '#e6e8ea', '#6b4bb0'];   // by car number
+const DARK = ['#105cbe', '#1f8a4c', '#6b4bb0'];   // these need white letters
 const colourOf = (car) => COLOURS[(car.number - 1) % COLOURS.length];
 let shownId = null;   // the car whose laps, tiles, log and speeds are on the page
 const MODES = {
@@ -18,8 +19,8 @@ function open() {
   socket.onmessage = (message) => show(JSON.parse(message.data));
   socket.onclose = () => {
     $('status').textContent = 'The app is not running. Start it again with start.bat.';
-    $('clock').textContent = '';
-    for (const button of document.querySelectorAll('button')) button.disabled = true;
+    $('clock').textContent = '-';
+    for (const button of document.querySelectorAll('header button, main button:not(#tools button)')) button.disabled = true;
     setTimeout(open, 1000);
   };
 }
@@ -51,6 +52,57 @@ for (const type of ['keydown', 'keyup']) {
   }, { capture: true });
 }
 
+// ---- The track: in 3D, or as a flat drawing if this computer can't show it ----
+// Nothing above needs this part: Start, Stop and the spacebar work without it.
+const HINTS = { overview: 'Scroll to zoom, drag to turn', top: 'Scroll to zoom, drag to move', follow: 'Scroll to zoom, drag to turn', onboard: 'Drag to look around', trackside: 'Scroll to zoom' };
+let track = null;   // the 3D view or the drawing, as soon as it is ready
+let camera = 'overview';
+const portraits = {};   // pictures of the cars, by number
+
+async function open3d() {
+  const { createScene } = await import('./scene.js');
+  $('scene').hidden = false;
+  const scene = await createScene($('scene'), {
+    onPick: (id) => { shownId = id; },
+    onView: (name) => { camera = name; showTools(); },
+    onLost: () => openDrawing('The graphics card has stopped the 3D view. Reload the page to get it back'),
+  });
+  if (track) return;
+  track = scene;
+  $('tools').hidden = false;
+  showTools();
+  redraw();
+}
+async function openDrawing(reason) {
+  const { createDrawing } = await import('./drawing.js');
+  $('scene').hidden = $('tools').hidden = true;
+  $('drawing').removeAttribute('hidden');
+  $('view-hint').textContent = reason;
+  track = createDrawing($('drawing'));
+  redraw();
+}
+function redraw() {   // show everything again with the next report
+  for (const name of ['road', 'cars', 'lights']) delete changed[name];
+  track.setPlan($('show-plan').checked);
+}
+function showTools() {
+  $('view-hint').textContent = HINTS[camera];
+  for (const button of document.querySelectorAll('[data-view]')) button.setAttribute('aria-pressed', button.dataset.view === camera);
+}
+// A mistake in the 3D view must never stop the rest of the page.
+function onTrack(what) {
+  if (!track) return;
+  try { what(track); } catch (problem) {
+    console.error(problem);
+    if (track.setView) { track = null; openDrawing('The 3D view had a problem. Reload the page to get it back'); }
+  }
+}
+for (const button of document.querySelectorAll('[data-view]')) button.onclick = () => onTrack((view) => view.setView(button.dataset.view));
+$('zoom-in').onclick = () => onTrack((view) => view.zoom(1.3));
+$('zoom-out').onclick = () => onTrack((view) => view.zoom(1 / 1.3));
+$('zoom-reset').onclick = () => onTrack((view) => view.setView(camera));
+$('show-plan').onchange = () => onTrack((view) => view.setPlan($('show-plan').checked));
+
 // ---- Page ----
 const seconds = (value) => value.toFixed(2);
 const changed = {};
@@ -80,7 +132,8 @@ function show(state) {
   $('find').disabled = driving || busy;
   $('find').hidden = state.simulated;
   $('connect').disabled = driving || busy;
-  $('disconnect').disabled = !connected;
+  $('connect').hidden = connected;
+  $('disconnect').hidden = !connected;
   $('reset_speeds').disabled = $('track_changed').disabled = driving;
   $('training').disabled = driving || busy;
   when('training', [state.trainings, state.training], ([names, chosen]) => {
@@ -104,7 +157,10 @@ function show(state) {
   showBattle(state);
   const status = statusOf(state, shown);
   if ($('status').textContent !== status) $('status').textContent = status;
-  $('clock').textContent = typeof shown?.running_lap === 'number' ? seconds(shown.running_lap) : '';
+  const laps = shown?.lap_times ?? [];
+  $('clock').textContent = typeof shown?.running_lap === 'number' ? seconds(shown.running_lap) : '-';
+  $('lap').textContent = typeof shown?.running_lap === 'number' ? laps.length + 1 : '-';
+  $('best').textContent = laps.length ? seconds(Math.min(...laps)) : '-';
 
   $('no-cars').hidden = cars.length > 0;
   const battle = state.mode === 'battle';
@@ -112,7 +168,7 @@ function show(state) {
     () => drawCars(cars, driving || busy, battle));
   for (const label of document.querySelectorAll('.whose')) label.textContent = cars.length > 1 ? ` of car ${shown.number}` : '';
 
-  when('laps', shown?.lap_times ?? [], (laps) => {
+  when('laps', laps, () => {
     $('no-laps').hidden = laps.length > 0;
     const best = Math.min(...laps);
     fill($('laps'), laps.toReversed(), (item, time, index) => {
@@ -131,16 +187,28 @@ function show(state) {
 
   const sections = shown?.track?.sections ?? null;
   const map = shown?.map ?? null;
-  when('road', [map && { ...map, place: null }, sections?.map(({ line }) => line)], () => drawRoad(map, shown?.track));
+  const lines = map && map.kind !== 'live' && sections ? sections.map(({ line }) => line) : null;
+  if (track) when('road', [map && { ...map, place: null }, lines], () => onTrack((view) => view.setTrack(map, lines)));
   const legend = describe(map, shown?.driving);
   if ($('legend').textContent !== legend) $('legend').textContent = legend;
   when('best-laps', Object.entries(shown?.track?.best_laps ?? {}), (laps) => {
     $('best-laps').hidden = laps.length === 0;
     $('best-laps').textContent = `Best lap with each line: ${laps.map(([name, time]) => `${name} ${seconds(time)}`).join('; ')}`;
   });
-  when('table', [sections, shown?.track?.index], () => drawTable(sections, shown?.track?.index));
-  // Only cars with the same pieces can be shown on this drawing.
-  placeCars(map ? cars.filter((car) => car.map?.place && car.map.tiles.join() === map.tiles.join()) : []);
+  when('table', [sections, shown?.track?.index, state.throttle_cap_range[1]], () => drawTable(sections, shown?.track?.index, state.throttle_cap_range[1]));
+  // Only cars with the same pieces have a place on this track.
+  const fits = (car) => map && car.map?.place && car.map.tiles.join() === map.tiles.join();
+  onTrack((view) => view.setCars(cars.map((car) => ({ id: car.id, number: car.number, colour: colourOf(car), place: fits(car) ? car.map.place : null, lane: car.track?.place ?? 0 }))));
+  onTrack((view) => view.watch?.(shownId));
+  when('lights', state.battle.countdown, (on) => onTrack((view) => view.setLights?.(on)));
+  when('watch', [cars.length > 1, shownId, cars.map(({ id, number }) => [id, number])], () => {
+    $('watch').hidden = cars.length < 2;
+    $('watch').replaceChildren(...cars.map((car) => {
+      const button = Object.assign(document.createElement('button'), { textContent: `Car ${car.number}`, onclick: () => { shownId = car.id; } });
+      button.setAttribute('aria-pressed', car.id === shownId);
+      return button;
+    }));
+  });
 }
 
 // ---- Battle ----
@@ -163,9 +231,7 @@ function showBattle({ mode, battle, cars, driving, busy }) {
   // Two numbers a second are enough to read.
   when('standings', racing ? [battle.standings.map(({ number, lap }) => [number, lap]), battle.overtakes, Math.floor(Date.now() / 500)] : [], () => {
     fill($('standings'), battle.standings, (item, { number, lap, gap }, place) => {
-      const badge = Object.assign(document.createElement('span'), { className: 'number', textContent: number });
-      badge.style.background = colourOf({ number });
-      item.append(badge, place === 0 ? `lap ${lap} of ${battle.laps}` : `${gap} cm behind`);
+      item.append(badge({ number }), place === 0 ? `lap ${lap} of ${battle.laps}` : `${gap} cm behind`);
     });
   });
 }
@@ -193,6 +259,11 @@ function statusOf(state, shown) {
 }
 
 // ---- List of cars ----
+function badge(car) {
+  const element = Object.assign(document.createElement('span'), { className: 'number', textContent: car.number }), colour = colourOf(car);
+  Object.assign(element.style, { background: colour, color: DARK.includes(colour) ? '#fff' : '#15181c' });
+  return element;
+}
 function carState(car) {
   const parts = [{ disconnected: 'Not connected', connected: car.driving ? 'Driving' : 'Connected', connecting: 'Connecting',
     reconnecting: 'Connection lost, reconnecting', disconnecting: 'Disconnecting' }[car.connection]];
@@ -205,91 +276,26 @@ function drawCars(cars, locked, battle) {
     const tick = Object.assign(document.createElement('input'), { type: 'checkbox', checked: car.selected, disabled: locked });
     tick.setAttribute('aria-label', `${car.name} drives`);
     tick.onchange = () => send('select', { car: car.id, selected: tick.checked });
-    const number = Object.assign(document.createElement('span'), { className: 'number', textContent: car.number });
-    number.style.background = colourOf(car);
-    const name = Object.assign(document.createElement('button'), { textContent: car.name, title: 'Show the laps, log and speeds of this car' });
+    const plate = Object.assign(document.createElement('div'), { className: 'plate' });
+    onTrack((view) => { if (view.portrait) portraits[car.number] ??= view.portrait(car.number, colourOf(car)); });
+    if (portraits[car.number]) plate.append(Object.assign(document.createElement('img'), { src: portraits[car.number], alt: '' }));
+    const about = document.createElement('div');
+    const name = Object.assign(document.createElement('button'), { className: 'name', title: 'Show the laps, log and speeds of this car' });
+    name.append(badge(car), car.name);
     name.onclick = () => { shownId = car.id; };
-    const state = Object.assign(document.createElement('small'), { textContent: carState(car) });
-    item.append(tick, number, name, state);
+    about.append(name, Object.assign(document.createElement('small'), { textContent: carState(car) }));
     if (battle) {
       const text = car.side === null ? 'Steering test' : `Steering test again (${car.side.toFixed(1)} cm)`;
       const test = Object.assign(document.createElement('button'), { className: 'test', textContent: text, disabled: locked });
       test.onclick = () => send('steering_test', { car: car.id });
-      item.append(test);
+      about.append(test);
     }
+    item.append(tick, plate, about);
     item.classList.toggle('shown', car.id === shownId && cars.length > 1);
   });
 }
 
-// ---- Track drawing ----
-// The app sends the middle of the road as points in cm, for every section. Here they only get
-// turned and scaled, so that the track fills the drawing.
-const SVG = 'http://www.w3.org/2000/svg';
-const WIDTH = 800, HEIGHT = 460, MARGIN = 45;
-const ROAD = 15;   // cm; how wide the road is drawn. The real width is not measured
-const LARGEST = 3;   // pixels per cm, or the first piece would fill the page
-let paths = [], scale = 1;   // paths[i]: the points of section i in the drawing
-
-function draw(d, className, width) {
-  const element = document.createElementNS(SVG, 'path');
-  element.setAttribute('d', d);
-  element.setAttribute('class', className);
-  if (width) element.style.strokeWidth = width;
-  $('road').append(element);
-  return element;
-}
-const through = (points) => `M ${points.map(({ x, y }) => `${x.toFixed(1)} ${y.toFixed(1)}`).join(' L ')}`;
-
-function fit(sections) {
-  // A tall track is turned by 90 degrees, because the drawing is wide.
-  const all = sections.flatMap(({ path }) => path), size = (axis) => Math.max(...all.map((p) => p[axis])) - Math.min(...all.map((p) => p[axis]));
-  const turned = size(1) > size(0) ? ([x, y]) => [-y, x] : (point) => point;
-  const points = sections.map(({ path }) => path.map(turned)), flat = points.flat();
-  const [left, top] = [0, 1].map((axis) => Math.min(...flat.map((p) => p[axis]))), [right, bottom] = [0, 1].map((axis) => Math.max(...flat.map((p) => p[axis])));
-  scale = Math.min(LARGEST, (WIDTH - 2 * MARGIN) / (right - left || 1), (HEIGHT - 2 * MARGIN) / (bottom - top || 1));
-  paths = points.map((path) => path.map(([x, y]) => ({ x: WIDTH / 2 + (x - (left + right) / 2) * scale, y: HEIGHT / 2 + (y - (top + bottom) / 2) * scale })));
-}
-// A point of section i, and the direction to the right of the driving direction. progress: 0 to 1
-function at(i, progress) {
-  const path = paths[i], exact = progress * (path.length - 1), step = Math.min(Math.floor(exact), path.length - 2), rest = exact - step;
-  const a = path[step], b = path[step + 1];
-  return { x: a.x + (b.x - a.x) * rest, y: a.y + (b.y - a.y) * rest, angle: Math.atan2(b.y - a.y, b.x - a.x) + Math.PI / 2 };
-}
-function aside(i, progress, distance) {
-  const { x, y, angle } = at(i, progress);
-  return { x: x + Math.cos(angle) * distance, y: y + Math.sin(angle) * distance };
-}
-const across = (i, progress, className, width) => draw(through([aside(i, progress, -width / 2), aside(i, progress, width / 2)]), className);
-
-function drawRoad(map, track) {
-  $('road').replaceChildren();
-  if (!map) { paths = []; return; }
-  fit(map.sections);
-  const road = ROAD * scale, edge = road + 12, end = map.closed ? ' Z' : '';
-  const middle = through(paths.flat()) + end;
-  draw(middle, 'verge', edge);
-  map.sections.forEach((section, i) => { if (section.turn) draw(through(paths[i]), 'kerb', edge).style.strokeDasharray = '10 10'; });
-  draw(middle, 'asphalt', road);
-  map.sections.forEach(({ pieces }, i) => {
-    for (let piece = 0; piece < pieces; piece++) across(i, piece / pieces, 'joint', road);
-  });
-  if (map.kind !== 'live' && track) drawLine(track.sections, road);
-  map.sections.forEach((section, i) => {
-    if (!section.start) return;
-    across(i, 0, 'line', edge);
-    const tip = aside(i, 0.62, 0), back = [aside(i, 0.38, -road * 0.2), aside(i, 0.38, road * 0.2)];   // where the cars go
-    draw(through([back[0], tip, back[1]]), 'arrow');
-  });
-}
-
-// The planned place in the lane, for every section a list of values from -1 (left) to 1 (right).
-const lane = (road) => road * 0.28;   // how far from the middle the line is drawn
-function drawLine(sections, road) {
-  if (!sections.some((section) => section.line.some((place) => place !== 0))) return;
-  const points = sections.flatMap(({ line }, i) => line.map((place, step) => aside(i, step / (line.length - 1), place * lane(road))));
-  draw(`${through(points)} Z`, 'plan');
-}
-
+// ---- Text about the track ----
 const LEGEND = {
   live: (pieces, map) => map.closed ? `Track found: ${pieces} pieces. One more lap to be sure` : `Live: ${pieces} ${pieces === 1 ? 'piece' : 'pieces'} found so far`,
   learned: (pieces, map, driving) => `The track ${driving ? 'being' : 'just'} driven: ${pieces} pieces`,
@@ -303,40 +309,26 @@ function describe(map, driving) {
   return LEGEND[map.kind](pieces, map, driving) + note;
 }
 
-const markers = {};   // by car id
-function placeCars(cars) {
-  for (const [id, marker] of Object.entries(markers)) {
-    if (!cars.some((car) => car.id === id)) { marker.remove(); delete markers[id]; }
-  }
-  for (const car of cars) {
-    const marker = markers[car.id] ??= makeMarker(car);
-    const { index, progress } = car.map.place;
-    const { x, y } = aside(index, progress, (car.track?.place ?? 0) * lane(ROAD * scale));
-    marker.style.transform = `translate(${x}px, ${y}px)`;
-    if (!marker.isConnected) $('markers').append(marker);   // only now, or it would fly in from the corner
-  }
-}
-function makeMarker(car) {
-  const group = document.createElementNS(SVG, 'g'), circle = document.createElementNS(SVG, 'circle'), text = document.createElementNS(SVG, 'text');
-  group.setAttribute('class', 'marker');
-  circle.setAttribute('r', 15);
-  circle.style.fill = colourOf(car);
-  text.textContent = car.number;
-  group.append(circle, text);
-  return group;
-}
-
-function drawTable(sections, here) {
+function drawTable(sections, here, most) {
   $('sections').hidden = !sections;
-  $('rows').replaceChildren(...(sections ?? []).map((section, i) => {
-    const row = document.createElement('tr');
+  $('rows').replaceChildren(...(sections ?? []).map(({ tile, pieces, speed, limit }, i) => {
+    const row = document.createElement('tr'), head = Object.assign(document.createElement('th'), { scope: 'row', textContent: i + 1 });
     row.classList.toggle('here', i === here);
-    for (const value of [i + 1, section.tile, section.pieces, section.speed, section.limit ?? 'none yet']) {
-      row.insertCell().textContent = value;
-    }
+    row.append(head);
+    for (const value of [tile, pieces]) row.insertCell().textContent = value;
+    const box = document.createElement('div'), bar = document.createElement('span'), part = (value) => `${Math.min(100, value / most * 100)}%`;
+    box.className = 'throttle'; bar.className = 'bar';
+    bar.append(document.createElement('i')); bar.firstChild.style.width = part(speed);
+    if (limit !== null) { bar.append(document.createElement('u')); bar.lastChild.style.left = part(limit); }
+    box.append(Object.assign(document.createElement('b'), { textContent: speed }), bar);
+    row.insertCell().append(box);
+    row.insertCell().textContent = limit ?? 'none yet';
     return row;
   }));
 }
 
-drawRoad(null);
 open();
+open3d().catch((problem) => {
+  console.error(problem);
+  openDrawing(/webgl/i.test(problem) ? 'Flat drawing: this browser has no WebGL for the 3D view' : 'Flat drawing: the 3D view could not start');
+});

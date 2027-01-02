@@ -1,6 +1,7 @@
 import asyncio
 import json
 import os
+import re
 import signal
 import socket
 import subprocess
@@ -14,7 +15,7 @@ from websockets.sync.client import connect
 
 from project_hybrid.connection import Car, SimLink
 from project_hybrid.garage import Garage
-from project_hybrid.server import create_app
+from project_hybrid.server import WEB_FOLDER, create_app
 from project_hybrid.settings import Settings
 from project_hybrid.tiles import load_tiles
 from project_hybrid.trackmap import Lap, TrackMap, TrackStore
@@ -47,6 +48,23 @@ def test_page_is_served_and_never_from_an_old_cache(client):
     response = client.get("/")
     assert "Project Hybrid" in response.text
     assert response.headers["cache-control"] == "no-cache"
+
+
+def test_every_file_of_the_page_is_served_with_a_type_the_browser_accepts(client):
+    types = {".js": "text/javascript", ".css": "text/css", ".json": "application/json", ".webp": "image/webp", ".html": "text/html", ".txt": "text/plain"}
+    for path in (path for path in WEB_FOLDER.rglob("*") if path.is_file()):
+        response = client.get("/" + path.relative_to(WEB_FOLDER).as_posix())
+        assert response.status_code == 200
+        assert response.headers["content-type"].startswith(types[path.suffix]), path
+
+
+def test_scripts_only_use_files_that_come_with_the_app():
+    """The dashboard has to work without internet, at the track."""
+    used = re.compile(r"""(?:from |import\(|src=|href=)['"]([^'"]+)['"]|load\('([^']+)'\)|image\('([^']+)'\)""")
+    for path in [*WEB_FOLDER.glob("*.js"), *WEB_FOLDER.glob("*.html")]:
+        for file, *model in used.findall(path.read_text(encoding="utf-8")):
+            if file != "data:,":
+                assert (WEB_FOLDER / (file or f"model/{''.join(model)}")).is_file(), (path.name, file or model)
 
 
 def simulate(socket):

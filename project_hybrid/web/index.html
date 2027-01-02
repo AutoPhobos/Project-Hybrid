@@ -10,93 +10,123 @@
 <body>
   <header>
     <h1>Project Hybrid</h1>
-    <fieldset id="source">
-      <legend class="hidden">Which cars</legend>
-      <label><input type="radio" name="source" value="real" checked> Real cars</label>
-      <label><input type="radio" name="source" value="simulated"> Simulation</label>
-    </fieldset>
-    <fieldset id="mode">
+    <fieldset id="mode" class="choice">
       <legend class="hidden">What to do</legend>
-      <label title="Every car learns the track and gets faster."><input type="radio" name="mode" value="training" checked> Training</label>
-      <label title="One car alone tries a different line in every curve, and keeps what is faster."><input type="radio" name="mode" value="hotlap"> Hotlap</label>
-      <label title="Two cars start side by side, chase each other and overtake."><input type="radio" name="mode" value="battle"> Battle</label>
+      <label title="Every car learns the track and gets faster."><input type="radio" name="mode" value="training" checked>Training</label>
+      <label title="One car alone tries a different line in every curve, and keeps what is faster."><input type="radio" name="mode" value="hotlap">Hotlap</label>
+      <label title="Two cars start side by side, chase each other and overtake."><input type="radio" name="mode" value="battle">Battle</label>
     </fieldset>
-    <label id="laps-label">Laps <input type="number" id="battle-laps" min="1" step="1"></label>
-    <label>Learning <select id="training"></select></label>
-    <label title="The car never gets more than this. It works its way up lap by lap.">
-      Top throttle <input type="range" id="cap" step="1"> <output id="cap-value"></output>
-    </label>
-    <span class="together" id="line-choice">
-    <label title="Where the car should drive in its lane. Every line has its own speeds.">Line <select id="line"></select></label>
-    <label id="line-steer-label" title="How far the car steers to the side for the line. Start low: the car can't report where it is in the lane.">
-      Steering <input type="range" id="line-steer" step="5"> <output id="line-steer-value"></output>
-    </label>
-    </span>
+    <fieldset id="source" class="choice">
+      <legend class="hidden">Which cars</legend>
+      <label><input type="radio" name="source" value="real" checked>Real cars</label>
+      <label><input type="radio" name="source" value="simulated">Simulation</label>
+    </fieldset>
     <button id="connect" class="quiet" title="Connects without driving. Push the car by hand to check the tile codes.">Connect and listen</button>
-    <button id="disconnect" class="quiet">Disconnect</button>
+    <button id="disconnect" class="quiet" hidden>Disconnect</button>
   </header>
 
   <main>
     <section id="circuit" aria-label="Track">
-      <div id="panel">
-        <div id="message">
-          <div id="lights" aria-hidden="true" hidden><i></i><i></i><i></i></div>
-          <ol id="standings" hidden></ol>
-          <p id="status" role="status">Put the car on the track and press Start.</p>
-          <p id="clock"></p>
+      <canvas id="scene" role="img" aria-label="The track in 3D, with the cars on it" hidden></canvas>
+      <svg id="drawing" viewBox="0 0 800 460" aria-hidden="true" hidden><g></g><g></g></svg>
+      <p id="view-hint" class="tag">Loading the 3D view</p>
+      <div id="tools" hidden>
+        <div id="views" class="choice" role="group" aria-label="View">
+          <button data-view="overview">Overview</button>
+          <button data-view="top">Top</button>
+          <button data-view="follow">Follow</button>
+          <button data-view="onboard">Onboard</button>
+          <button data-view="trackside">Trackside</button>
         </div>
-        <div id="controls">
-          <button id="start">Start</button>
-          <button id="stop">Stop</button>
+        <div id="watch" class="choice" role="group" aria-label="Which car to watch" hidden></div>
+        <div id="zoom" class="choice" role="group" aria-label="Zoom">
+          <button id="zoom-out" aria-label="Zoom out" title="Zoom out"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 10h12"/></svg></button>
+          <button id="zoom-in" aria-label="Zoom in" title="Zoom in"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 10h12M10 4v12"/></svg></button>
+          <button id="zoom-reset" aria-label="Reset the view" title="Reset the view"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 8V3h5M17 8V3h-5M3 12v5h5M17 12v5h-5"/></svg></button>
         </div>
+      </div>
+    </section>
+
+    <section id="panel" aria-label="Controls">
+      <div id="controls">
+        <button id="start">Start</button>
+        <button id="stop">Stop</button>
+      </div>
+      <div id="message">
+        <p id="status" role="status">Put the car on the track and press Start.</p>
         <p id="hint">Stop and the spacebar stop all cars.</p>
       </div>
-      <p id="legend"></p>
-      <svg viewBox="0 0 800 460" aria-hidden="true">
-        <g id="road"></g>
-        <g id="markers"></g>
-      </svg>
+      <div id="lights" aria-hidden="true" hidden><i></i><i></i><i></i></div>
+      <ol id="standings" hidden></ol>
+      <dl id="times">
+        <div><dt>Lap</dt><dd id="lap">-</dd></div>
+        <div><dt>Time</dt><dd id="clock">-</dd></div>
+        <div><dt>Best</dt><dd id="best">-</dd></div>
+      </dl>
     </section>
 
-    <aside>
-      <section>
-        <h2>Cars</h2>
-        <p id="no-cars">Start looks for your car. With several cars, find them first and tick the ones that should drive.</p>
-        <ul id="cars"></ul>
-        <p id="grid-hint">Before the first battle, every car needs a steering test. It takes two to three minutes, with only this car on the track. For the battle, put both cars side by side just before start/finish: <span id="grid"></span>.</p>
-        <p id="hotlap-hint">A hotlap needs one car, alone on a track that it has already trained on. Every curve gets its own line: the car changes one thing after the other and keeps what is faster. It will leave the track now and then.</p>
-        <button id="find" class="quiet">Find cars</button>
-      </section>
-      <section>
-        <h2>Laps<span class="whose"></span></h2>
-        <p id="no-laps">Lap times show up here.</p>
-        <ol id="laps" reversed></ol>
-      </section>
-      <section>
-        <h2>Tiles read<span class="whose"></span></h2>
-        <p id="no-tiles">The newest tile shows up here first.</p>
-        <ul id="tiles"></ul>
-      </section>
-      <section>
-        <h2>Log<span class="whose"></span></h2>
-        <ul id="events"></ul>
-        <p id="log-file"></p>
-      </section>
-    </aside>
-
-    <section id="sections" hidden>
-      <h2>Learned track<span class="whose"></span></h2>
-      <p>The pieces, their order and the curves in the drawing come from the car. The width of the road does not. The yellow line is where the car should drive, as seen from the car. The app can't check if it really does, so watch the car.</p>
-      <div class="scroll">
-        <table>
-          <thead><tr><th>Section</th><th>Tile</th><th>Pieces (estimate)</th><th>Throttle</th><th>Limit found</th></tr></thead>
-          <tbody id="rows"></tbody>
-        </table>
+    <div id="columns">
+      <div>
+        <section>
+          <div class="title"><h2>Cars</h2><button id="find" class="quiet">Find cars</button></div>
+          <p id="no-cars">Start looks for your car. With several cars, find them first and tick the ones that should drive.</p>
+          <ul id="cars"></ul>
+          <p id="grid-hint">Before the first battle, every car needs a steering test. It takes two to three minutes, with only this car on the track. For the battle, put both cars side by side just before start/finish: <span id="grid"></span>.</p>
+          <p id="hotlap-hint">A hotlap needs one car, alone on a track that it has already trained on. Every curve gets its own line: the car changes one thing after the other and keeps what is faster. It will leave the track now and then.</p>
+        </section>
+        <section>
+          <h2>Settings</h2>
+          <label title="The car never gets more than this. It works its way up lap by lap." class="wide">
+            Top throttle <output id="cap-value"></output> <input type="range" id="cap" step="1">
+          </label>
+          <label>Learning <select id="training"></select></label>
+          <div id="line-choice">
+            <label title="Where the car should drive in its lane. Every line has its own speeds.">Line <select id="line"></select></label>
+            <label id="line-steer-label" class="wide" title="How far the car steers to the side for the line. Start low: the car can't report where it is in the lane.">
+              Steering <output id="line-steer-value"></output> <input type="range" id="line-steer" step="5">
+            </label>
+          </div>
+          <label id="laps-label">Battle laps <input type="number" id="battle-laps" min="1" step="1"></label>
+          <label class="tick"><input type="checkbox" id="show-plan" checked> Show the planned line on the track</label>
+        </section>
       </div>
-      <p id="best-laps"></p>
-      <button id="track_changed" class="quiet">I changed the track</button>
-      <button id="reset_speeds" class="quiet">Reset speeds and limits</button>
-    </section>
+      <section id="learned">
+        <h2>Track<span class="whose"></span></h2>
+        <p id="legend"></p>
+        <div id="sections" hidden>
+          <div class="scroll">
+            <table>
+              <thead><tr><th scope="col">Section</th><th scope="col">Tile</th><th scope="col" title="The car reports them, or the app estimates them from the time">Pieces</th><th scope="col">Throttle</th><th scope="col">Limit found</th></tr></thead>
+              <tbody id="rows"></tbody>
+            </table>
+          </div>
+          <p id="best-laps"></p>
+          <div class="buttons">
+            <button id="track_changed" class="quiet">I changed the track</button>
+            <button id="reset_speeds" class="quiet">Reset speeds and limits</button>
+          </div>
+          <p>The red mark is the limit that the car has found.</p>
+        </div>
+        <p>The pieces, their order and the curves come from the car. The width of the road does not, and everything around it is only decoration. Between two tiles the app estimates where a car is. The yellow line is where the car should drive. The app can't check if it really does, so watch the car. A car in the car park has not been seen on the track yet.</p>
+      </section>
+      <div>
+        <section>
+          <h2>Laps<span class="whose"></span></h2>
+          <p id="no-laps">Lap times show up here.</p>
+          <ol id="laps" reversed></ol>
+        </section>
+        <section>
+          <h2>Log<span class="whose"></span></h2>
+          <ul id="events"></ul>
+          <p id="log-file"></p>
+        </section>
+        <section>
+          <h2>Tiles read<span class="whose"></span></h2>
+          <p id="no-tiles">The newest tile shows up here first.</p>
+          <ul id="tiles"></ul>
+        </section>
+      </div>
+    </div>
   </main>
   <script src="app.js"></script>
 </body>
