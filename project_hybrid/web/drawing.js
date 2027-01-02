@@ -1,6 +1,8 @@
 // The flat drawing of the track. It is only used if the 3D view can't start on this computer.
 // The app sends the middle of the road as points in cm, for every section. Here they only get
 // turned and scaled, so that the track fills the drawing.
+import { soften } from './smooth.js';
+
 const SVG = 'http://www.w3.org/2000/svg';
 const WIDTH = 800, HEIGHT = 460, MARGIN = 45;
 const ROAD = 15;   // cm; how wide the road is drawn. The real width is not measured
@@ -51,7 +53,7 @@ function drawRoad(map, lines) {
   map.sections.forEach(({ pieces }, i) => {
     for (let piece = 0; piece < pieces; piece++) across(i, piece / pieces, 'joint', road);
   });
-  if (lines) drawLine(lines, road);
+  if (lines) drawLine(soften(lines, map.sections), road);
   map.sections.forEach((section, i) => {
     if (!section.start) return;
     across(i, 0, 'line', edge);

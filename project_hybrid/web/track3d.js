@@ -1,5 +1,6 @@
 // Builds the track in 3D from the map that the app sends. One unit is 10 cm.
 import * as THREE from './vendor/three.js';
+import { soften, placeOn } from './smooth.js';
 
 export const TOP = 0.07;      // height of the road above the floor
 export const HALF = 0.75;     // half the road. The real width is not measured
@@ -145,11 +146,12 @@ export class Track {
   build(map, lines) {
     this.group.traverse((thing) => thing.geometry?.dispose());
     this.group.clear();
-    this.plan = null;
+    this.plan = this.lines = null;
     this.way = map ? new Way(map) : null;
     if (!map) return;
     const { way, materials: m } = this, planned = lines?.some((line) => line.some((place) => place !== 0));
-    const offsets = way.poses.map((pose) => (planned ? this.#planned(lines, pose) : 0));
+    this.lines = planned ? { app: lines, smooth: soften(lines, map.sections) } : null;
+    const offsets = way.poses.map((pose) => (planned ? this.#planned(pose) : 0));
     this.#add(strip(way, [[-EDGE, 0, 0], [-EDGE, TOP, 0], [EDGE, TOP, 1.25], [EDGE, 0, 1.25]], 1.5), m.road);
     for (const side of [-1, 1]) {
       this.#add(strip(way, [[side * 0.655, TOP + 0.002], [side * 0.69, TOP + 0.002]]), m.paint);
@@ -169,11 +171,16 @@ export class Track {
   setPlan(visible) { this.showPlan = visible; if (this.plan) this.plan.visible = visible; }
   setLights(on) { this.lamps.forEach((lamp, i) => { lamp.emissiveIntensity = i < on ? 3.2 : 0; }); }
 
-  #planned(lines, pose) {
-    const { from, to } = this.way.sections[pose.section], line = lines[pose.section];
-    if (!line) return 0;
-    const exact = clamp((pose.s - from) / (to - from || 1), 0, 1) * (line.length - 1), i = Math.min(Math.floor(exact), line.length - 2);
-    return mix(line[i], line[i + 1], exact - i) * LANE;
+  #planned({ s, section }) {
+    const { from, to } = this.way.sections[section];
+    return placeOn(this.lines.smooth[section], (s - from) / (to - from || 1)) * LANE;
+  }
+
+  // A car that follows the plan is shown on the smooth line. A car somewhere else, as when it overtakes, stays there.
+  shown(place, { index, progress }) {
+    if (!this.lines) return place;
+    const planned = placeOn(this.lines.app[index], progress), off = Math.abs(place - planned);
+    return place + (placeOn(this.lines.smooth[index], progress) - planned) * clamp(1.5 - off * 5, 0, 1);
   }
 
   #add(geometry, material, { shadow = false, order = 0, parent = this.group } = {}) {
