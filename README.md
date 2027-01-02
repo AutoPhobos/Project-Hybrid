@@ -251,6 +251,7 @@ project_hybrid/server.py     dashboard server, project_hybrid/web/ is the page
   web/app.js                 the page: Start, Stop, all lists and settings
   web/scene.js               the 3D view: cameras, light, where the cars are
   web/track3d.js, car3d.js   build the track and the cars for it
+  web/scenery.js             everything around the track, and the sky
   web/drawing.js             the flat drawing, if 3D does not work
   web/model/, web/vendor/    the car model, and three.js for the 3D view
 project_hybrid/recorder.py   writes logs/, log_report.py summarises a log
@@ -276,7 +277,7 @@ The dashboard shows the track that is really there, and it grows piece by piece 
 
 Click a car, or its number, to choose which one to watch. The laps, the log and the table of sections are from this car, too. **Show the planned line** under Settings hides the yellow line.
 
-**How exact is it?** The car only reports when it reads a tile. Between two tiles, the app estimates where it is from the speed. How far to the side it drives is only what the app plans: the car does not report it. So watch the real cars, not the picture. A car next to the track has not been seen on it yet, and a car that has stopped stays where it was seen last.
+**How exact is it?** The car only reports when it reads a tile. Between two tiles, the app estimates where it is from the speed. How far to the side it drives is only what the app plans: the car does not report it. So watch the real cars, not the picture. A car in the car park has not been seen on the track yet, and a car that has stopped stays where it was seen last.
 
 What is drawn:
 
@@ -286,7 +287,9 @@ What is drawn:
 
 The normal curves (`0x03`, `0x04`) turn by 60 degrees per piece. With that, the pieces from the log of our own track close to a loop without a gap. The app has to measure other curves, from how hard the car is pushed to the side, and it needs some fast laps for that. If one looks wrong, add `angle = 30` (or what fits) to that tile in `config/tiles.toml`. How wide the road is drawn is not measured. Bridges are not shown.
 
-The car is our own model, not a copy of a real one. `tools/car_model/` shows how it was made. Everything comes with the app, so the dashboard works without internet. If the computer can't show 3D, you get a flat drawing instead. Start, Stop and the spacebar don't need the 3D view.
+Everything around the road is decoration: grass, gravel, barriers, stands, trees and hills. The app places them where there is space, so they fit every track. The stands and the pit building appear when the track is complete.
+
+The car is our own model, not a copy of a real one. `tools/car_model/` shows how it was made. Everything comes with the app, so the dashboard works without internet. If the computer can't show 3D, you get a flat drawing instead. If it is slow, the picture gets simpler by itself: less sharp, and later without spectators, fences and half of the trees. Start, Stop and the spacebar don't need the 3D view.
 
 ## What is known about the car
 
