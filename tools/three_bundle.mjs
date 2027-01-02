@@ -9,10 +9,10 @@ await build({
     resolveDir: process.cwd(),
     contents: `
       export {
-        BoxGeometry, BufferAttribute, BufferGeometry, CanvasTexture, Color, CylinderGeometry, DirectionalLight, DoubleSide,
-        Float32BufferAttribute, Fog, Group, Mesh, MeshBasicMaterial, MeshPhysicalMaterial, MeshStandardMaterial, NeutralToneMapping,
+        BackSide, BoxGeometry, BufferAttribute, BufferGeometry, CanvasTexture, Color, CylinderGeometry, DirectionalLight, DoubleSide,
+        Float32BufferAttribute, Fog, Group, InstancedMesh, LatheGeometry, Matrix4, Mesh, MeshBasicMaterial, MeshPhysicalMaterial, MeshStandardMaterial, NeutralToneMapping,
         NoColorSpace, PCFShadowMap, PerspectiveCamera, PlaneGeometry, PMREMGenerator, Raycaster, RepeatWrapping, Scene,
-        SRGBColorSpace, Texture, Vector2, Vector3, WebGLRenderer,
+        SphereGeometry, SRGBColorSpace, Texture, Vector2, Vector3, WebGLRenderer,
       } from 'three';
       export { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';`,
   },
